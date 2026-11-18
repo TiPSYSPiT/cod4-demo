@@ -1,7 +1,7 @@
 /* Static Huffman decoding of CoD4 network messages.
  * The code table (256 codes, max. 11 bits, LSB first) is pre-computed from the
- * engine's frequency table msg_hData; see python/cod4demo/huffman.py for the
- * tree builder and its self test. */
+ * engine's frequency table msg_hData (by the tree builder of the 2D viewer's Python
+ * reference parser, huffman.py - not part of this project). */
 C4.define('huffman', function (C4) {
   'use strict';
   let lut = null;

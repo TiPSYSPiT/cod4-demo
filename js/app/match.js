@@ -1,12 +1,12 @@
 /* Match model: DemoData prepared for playback. Shared by the 2D and the 3D view, so both
  * answer "where is player X at time t" with exactly the same rules (interpolation, gaps,
- * deaths, round boundaries). Extracted from cod4-demo's map tab (prepare / sampleAt / trailOf). */
+ * deaths, round boundaries). Extracted from the 2D viewer's map tab (prepare / sampleAt / trailOf). */
 const C4 = window.C4;
 const CFG = C4.mapConfig;
 const PF = C4.collect.PF;
 
 export const upperBound = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= v) lo = m + 1; else hi = m; } return lo; };
-export const lowerBound = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m; } return lo; };
+const lowerBound = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m; } return lo; };
 
 /** shortest signed angle difference b - a in degrees */
 const dAngle = (a, b) => ((b - a + 540) % 360) - 180;
@@ -70,6 +70,8 @@ export class Match {
 
   /** position of client cl at time t, interpolated between two samples when they are close
    *  enough (same life, same round, gap <= GAP_MS, no jump); null when dead / not in this life.
+   *  The recorder's origin and view angles come from his client's own frames (125 Hz) where the demo has them
+   *  between the two samples; stance, firing and weapon are always the sample's. A pure function of (cl, t).
    *  -> {x, y, z, yaw, pitch, age (ms since the sample, 0 = interpolated), crouch, prone, firing, weapon, ps} - the
    *  same object again for the same client and time (the last two per client are kept: a frame asks for a player
    *  from several places; callers must not change it) */
@@ -101,10 +103,20 @@ export class Match {
       const t1 = P.t[i + 1];
       const dx = P.x[i + 1] - x, dy = P.y[i + 1] - y;
       if (t1 - t0 <= CFG.GAP_MS && Math.hypot(dx, dy) <= CFG.JUMP_UNITS && !(P.flags[i + 1] & PF.DEAD)) {
-        const f = (t - t0) / (t1 - t0);
-        x += dx * f; y += dy * f; z += (P.z[i + 1] - z) * f;
-        yaw += dAngle(yaw, P.yaw[i + 1]) * f;
-        pitch += dAngle(pitch, P.pitch[i + 1]) * f;
+        // the recorder: between two of his client's own frames (P.archive, build.js recorderTrack - every 8 ms, on the
+        // rows' time base) origin and view angles are theirs, not the chord between the two snapshot rows around them
+        const A = P.archive, j = A ? upperBound(A.t, t) - 1 : -1;
+        if (j >= 0 && A.link[j]) {
+          const f = (t - A.t[j]) / (A.t[j + 1] - A.t[j]);
+          x = A.x[j] + (A.x[j + 1] - A.x[j]) * f; y = A.y[j] + (A.y[j + 1] - A.y[j]) * f; z = A.z[j] + (A.z[j + 1] - A.z[j]) * f;
+          yaw = A.yaw[j] + dAngle(A.yaw[j], A.yaw[j + 1]) * f;
+          pitch = A.pitch[j] + dAngle(A.pitch[j], A.pitch[j + 1]) * f;
+        } else {
+          const f = (t - t0) / (t1 - t0);
+          x += dx * f; y += dy * f; z += (P.z[i + 1] - z) * f;
+          yaw += dAngle(yaw, P.yaw[i + 1]) * f;
+          pitch += dAngle(pitch, P.pitch[i + 1]) * f;
+        }
         age = 0;
       }
     }

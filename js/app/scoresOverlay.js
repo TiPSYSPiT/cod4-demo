@@ -52,7 +52,7 @@ function listAt(M, t) {
 
 /** the scoreboard of match M at t into g (w x h device pixels, s: the scale of a 640 x 480 screen); cl: the watched player;
  *  T: the game's text and images (hudtext.js) or null */
-export function drawScoreboard(g, M, w, h, s, t, cl, T, csAt) {
+function drawScoreboard(g, M, w, h, s, t, cl, T, csAt) {
   const d = M.d, teams = listAt(M, t), meta = d.meta || {}, dv = meta.dvars || {};
   const rows = teams.reduce((a, x) => a + x.rows.length, 0);
   // (more players than the height holds: everything a little smaller - the game scrolls)

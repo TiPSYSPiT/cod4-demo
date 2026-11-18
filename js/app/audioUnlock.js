@@ -9,7 +9,9 @@
  * gesture (pause / play) - so until the sound system takes it, it is suspended again (no idle audio
  * thread in the 2D view). A dropped file is no gesture for the browsers: the sound then starts with
  * the first click. */
-const SOUND_KEY = 'cod4demo3d.sound';            // 'on' / 'off' (default on) - as view3d.js
+// 'on' / 'off' (default on): the key of the 3D view's Game sounds switch, defaults.js DISPLAY_KEYS.sound (named here
+// again: defaults.js is loaded with the 3D view, this file with the page)
+const SOUND_KEY = 'cod4demo.sound';
 const EVENTS = ['pointerdown', 'pointerup', 'keydown', 'touchend'];
 let ctx = null, ran = false, claimed = false;
 

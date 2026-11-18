@@ -907,6 +907,121 @@
    "issues": [
     "1 bones, 4 rigid vertex lists"
    ]
+  },
+  "me_picture12": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_picture10": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_picture15": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_picture22": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_cafe_chair": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_picture18": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "bog_b_cinderblock_clutter": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_paintcan": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_bottle1": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_milk_carton": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_plastic_crate10": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_plastic_crate7": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_soup_can": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_plastic_crate9": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_fruit_mango_redorange": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_fruit_mango_green": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_fruit_orange": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_fruit_watermelon_oblong": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "me_fruit_watermelon_round": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_red_toolbox": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_pail_metal1": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_pail_metal2": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
+  },
+  "com_cash_register": {
+   "status": "ok",
+   "issues": [],
+   "dynEnt": true
   }
  },
  "world": {
@@ -961,13 +1076,6 @@
   "wc/ch_woodplank02": {
    "status": "ok",
    "issues": []
-  },
-  "wc/com_glass_shattered_inside": {
-   "status": "ok",
-   "issues": [
-    "colour map guessed by name (material mc/com_glass_shattered_inside)",
-    "image reference resolved"
-   ]
   },
   "wc/me_asphalt_01": {
    "status": "ok",
@@ -1107,16 +1215,6 @@
    "status": "ok",
    "issues": []
   },
-  "wc/me_decal_adobe_top_01": {
-   "status": "ok",
-   "issues": [
-    "blend zero/srccolor"
-   ]
-  },
-  "wc/me_decal_brick": {
-   "status": "ok",
-   "issues": []
-  },
   "wc/me_decal_cracks_01": {
    "status": "ok",
    "issues": [
@@ -1221,12 +1319,6 @@
    "status": "ok",
    "issues": []
   },
-  "wc/me_plaster_stone_blend": {
-   "status": "ok",
-   "issues": [
-    "alpha from the vertex colours (down to 0)"
-   ]
-  },
   "wc/me_plaster_stripes": {
    "status": "ok",
    "issues": []
@@ -1330,13 +1422,13 @@
    "issues": []
   },
   "wc/night_water_mud": {
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
     "alpha from the vertex colours (down to 0)",
     "alpha from the vertex colours (down to 45)",
     "blend srcalpha/invsrcalpha",
     "image reference NOT resolved",
-    "no colour map exported"
+    "water (own shader)"
    ]
   },
   "wc/ch_dec_burnt_middle01": {
@@ -1390,7 +1482,17 @@
    "status": "ok",
    "issues": []
   },
+  "wc/me_decal_adobe_top_01": {
+   "status": "ok",
+   "issues": [
+    "blend zero/srccolor"
+   ]
+  },
   "wc/me_decal_arabgraffiti1": {
+   "status": "ok",
+   "issues": []
+  },
+  "wc/me_decal_brick": {
    "status": "ok",
    "issues": []
   },
@@ -1563,6 +1665,12 @@
    "status": "ok",
    "issues": []
   },
+  "wc/me_plaster_stone_blend": {
+   "status": "ok",
+   "issues": [
+    "alpha from the vertex colours (down to 0)"
+   ]
+  },
   "wc/me_poster_deathblow1": {
    "status": "ok",
    "issues": []
@@ -1662,6 +1770,13 @@
    "issues": [
     "blend zero/srccolor"
    ]
+  },
+  "wc/com_glass_shattered_inside": {
+   "status": "ok",
+   "issues": [
+    "colour map guessed by name (material mc/com_glass_shattered_inside)",
+    "image reference resolved"
+   ]
   }
  },
  "script": {
@@ -1705,7 +1820,6 @@
   "prop_flag_neutral": {
    "status": "ok",
    "issues": [
-    "mc/mtl_flag_neutral: colour map guessed by name (name)",
     "mc/mtl_flag_neutral: material not in the zone extraction",
     "mc/mtl_flag_neutral: technique set: none"
    ]
@@ -3449,6 +3563,222 @@
    "status": "ok",
    "issues": []
   },
+  "mc/mtl_me_pictureframes": {
+   "name": "mc/mtl_me_pictureframes",
+   "class": "lit",
+   "texture": "me_pictureframes",
+   "format": "DXT1 256x128",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_me_paintings2": {
+   "name": "mc/mtl_me_paintings2",
+   "class": "lit",
+   "texture": "me_paintings2",
+   "format": "DXT1 512x512",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_me_paintings": {
+   "name": "mc/mtl_me_paintings",
+   "class": "lit",
+   "texture": "me_paintings",
+   "format": "DXT1 512x512",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_cafe_chair": {
+   "name": "mc/mtl_cafe_chair",
+   "class": "lit",
+   "texture": "chair_col",
+   "format": "DXT1 256x256",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/me_cinderblock_wall2": {
+   "name": "mc/me_cinderblock_wall2",
+   "class": "lit",
+   "texture": "me_cinderblock_wall02_col",
+   "format": "DXT1 512x512",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_paint_can": {
+   "name": "mc/mtl_paint_can",
+   "class": "lit",
+   "texture": "paint_can_col",
+   "format": "DXT1 128x128",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_plasticbottles": {
+   "name": "mc/mtl_plasticbottles",
+   "class": "lit",
+   "texture": "plastic_bottles_col",
+   "format": "DXT1 512x512",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_milk_carton": {
+   "name": "mc/mtl_milk_carton",
+   "class": "lit",
+   "texture": "milk_carton_col",
+   "format": "DXT1 128x128",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": true,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_plasticcrate_blue": {
+   "name": "mc/mtl_plasticcrate_blue",
+   "class": "lit",
+   "texture": "plasticcrate_blue",
+   "format": "DXT5 256x512",
+   "alphaTest": "ge128",
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": true,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_soup_can": {
+   "name": "mc/mtl_soup_can",
+   "class": "lit",
+   "texture": "soup_can_col",
+   "format": "DXT1 256x128",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_plasticcrate_green": {
+   "name": "mc/mtl_plasticcrate_green",
+   "class": "lit",
+   "texture": "plasticcrate_green",
+   "format": "DXT5 256x512",
+   "alphaTest": "ge128",
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": true,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_mango_redorange": {
+   "name": "mc/mtl_mango_redorange",
+   "class": "lit",
+   "texture": "mango_redorange_col",
+   "format": "DXT1 64x64",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_mango_green": {
+   "name": "mc/mtl_mango_green",
+   "class": "lit",
+   "texture": "mango_green_col",
+   "format": "DXT1 64x64",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_orange": {
+   "name": "mc/mtl_orange",
+   "class": "lit",
+   "texture": "orange_col",
+   "format": "DXT1 64x64",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_watermelon": {
+   "name": "mc/mtl_watermelon",
+   "class": "lit",
+   "texture": "watermelon_col",
+   "format": "DXT1 256x128",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_red_toolbox": {
+   "name": "mc/mtl_red_toolbox",
+   "class": "lit",
+   "texture": "red_toolbox_col",
+   "format": "DXT1 256x256",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_metal_pail": {
+   "name": "mc/mtl_metal_pail",
+   "class": "lit",
+   "texture": "pail",
+   "format": "DXT1 128x128",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
+  "mc/mtl_com_cash_register": {
+   "name": "mc/mtl_com_cash_register",
+   "class": "lit",
+   "texture": "com_cash_register_col",
+   "format": "DXT1 512x512",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
   "wc/aftermath_water": {
    "name": "wc/aftermath_water",
    "class": "lit",
@@ -3585,21 +3915,6 @@
    "textureAlpha": true,
    "status": "ok",
    "issues": []
-  },
-  "wc/com_glass_shattered_inside": {
-   "name": "wc/com_glass_shattered_inside",
-   "class": "lit",
-   "texture": null,
-   "format": null,
-   "alphaTest": "gt0",
-   "blend": "one/invsrcalpha",
-   "doubleSided": false,
-   "textureAlpha": true,
-   "status": "ok",
-   "issues": [
-    "image reference resolved",
-    "colour map guessed by name (material mc/com_glass_shattered_inside)"
-   ]
   },
   "wc/me_asphalt_01": {
    "name": "wc/me_asphalt_01",
@@ -4003,32 +4318,6 @@
    "status": "ok",
    "issues": []
   },
-  "wc/me_decal_adobe_top_01": {
-   "name": "wc/me_decal_adobe_top_01",
-   "class": "lit",
-   "texture": "me_adobe_top",
-   "format": "DXT5 1024x128",
-   "alphaTest": null,
-   "blend": "zero/srccolor",
-   "doubleSided": false,
-   "textureAlpha": true,
-   "status": "ok",
-   "issues": [
-    "blend zero/srccolor"
-   ]
-  },
-  "wc/me_decal_brick": {
-   "name": "wc/me_decal_brick",
-   "class": "lit",
-   "texture": "me_decal_brick",
-   "format": "DXT5 256x256",
-   "alphaTest": "gt0",
-   "blend": "one/invsrcalpha",
-   "doubleSided": false,
-   "textureAlpha": true,
-   "status": "ok",
-   "issues": []
-  },
   "wc/me_decal_cracks_01": {
    "name": "wc/me_decal_cracks_01",
    "class": "lit",
@@ -4326,18 +4615,6 @@
    "format": "DXT1 512x512",
    "alphaTest": null,
    "blend": null,
-   "doubleSided": false,
-   "textureAlpha": false,
-   "status": "ok",
-   "issues": []
-  },
-  "wc/me_plaster_stone_blend": {
-   "name": "wc/me_plaster_stone_blend",
-   "class": "lit",
-   "texture": "me_plaster_stone_col",
-   "format": "DXT1 512x512",
-   "alphaTest": "gt0",
-   "blend": "one/invsrcalpha",
    "doubleSided": false,
    "textureAlpha": false,
    "status": "ok",
@@ -4654,11 +4931,11 @@
    "blend": "srcalpha/invsrcalpha",
    "doubleSided": false,
    "textureAlpha": false,
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
     "image reference NOT resolved",
-    "no colour map exported",
-    "blend srcalpha/invsrcalpha"
+    "blend srcalpha/invsrcalpha",
+    "water (own shader)"
    ]
   },
   "wc/ch_dec_burnt_middle01": {
@@ -4791,11 +5068,37 @@
    "status": "ok",
    "issues": []
   },
+  "wc/me_decal_adobe_top_01": {
+   "name": "wc/me_decal_adobe_top_01",
+   "class": "lit",
+   "texture": "me_adobe_top",
+   "format": "DXT5 1024x128",
+   "alphaTest": null,
+   "blend": "zero/srccolor",
+   "doubleSided": false,
+   "textureAlpha": true,
+   "status": "ok",
+   "issues": [
+    "blend zero/srccolor"
+   ]
+  },
   "wc/me_decal_arabgraffiti1": {
    "name": "wc/me_decal_arabgraffiti1",
    "class": "lit",
    "texture": "me_martyr_square",
    "format": "DXT5 256x64",
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "textureAlpha": true,
+   "status": "ok",
+   "issues": []
+  },
+  "wc/me_decal_brick": {
+   "name": "wc/me_decal_brick",
+   "class": "lit",
+   "texture": "me_decal_brick",
+   "format": "DXT5 256x256",
    "alphaTest": "gt0",
    "blend": "one/invsrcalpha",
    "doubleSided": false,
@@ -5205,6 +5508,18 @@
    "status": "ok",
    "issues": []
   },
+  "wc/me_plaster_stone_blend": {
+   "name": "wc/me_plaster_stone_blend",
+   "class": "lit",
+   "texture": "me_plaster_stone_col",
+   "format": "DXT1 512x512",
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "textureAlpha": false,
+   "status": "ok",
+   "issues": []
+  },
   "wc/me_poster_deathblow1": {
    "name": "wc/me_poster_deathblow1",
    "class": "lit",
@@ -5467,6 +5782,21 @@
     "blend zero/srccolor"
    ]
   },
+  "wc/com_glass_shattered_inside": {
+   "name": "wc/com_glass_shattered_inside",
+   "class": "lit",
+   "texture": null,
+   "format": null,
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "textureAlpha": true,
+   "status": "ok",
+   "issues": [
+    "image reference resolved",
+    "colour map guessed by name (material mc/com_glass_shattered_inside)"
+   ]
+  },
   "mc/mtl_styroform": {
    "name": "mc/mtl_styroform",
    "class": "lit",
@@ -5597,7 +5927,7 @@
    "alphaTest": null,
    "blend": null,
    "doubleSided": false,
-   "textureAlpha": false,
+   "textureAlpha": true,
    "status": "ok",
    "issues": [
     "material not in the zone extraction",
@@ -5640,8 +5970,7 @@
    "status": "ok",
    "issues": [
     "material not in the zone extraction",
-    "technique set: none",
-    "colour map guessed by name (name)"
+    "technique set: none"
    ]
   },
   "mc/mtl_80s_econ_green_rubber": {
@@ -5725,10 +6054,10 @@
    "class": "none",
    "texture": null,
    "format": null,
-   "alphaTest": null,
-   "blend": null,
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
    "doubleSided": false,
-   "textureAlpha": false,
+   "textureAlpha": true,
    "status": "ok",
    "issues": [
     "material not in the zone extraction",
@@ -5762,69 +6091,806 @@
    ]
   }
  },
- "effects": [
-  {
-   "effect": "misc/antiair_runner_night",
-   "runner": "looping",
-   "child": null,
-   "guess": null,
-   "status": "unsupported",
-   "issues": [
-    "child unresolved"
-   ]
-  },
-  {
-   "effect": "misc/antiair_runner_night",
-   "runner": "looping",
-   "child": null,
-   "guess": null,
-   "status": "unsupported",
-   "issues": [
-    "child unresolved"
-   ]
-  },
-  {
-   "effect": "misc/antiair_runner_night",
-   "runner": "looping",
-   "child": null,
-   "guess": null,
-   "status": "unsupported",
-   "issues": [
-    "child unresolved"
-   ]
-  },
-  {
-   "effect": "misc/antiair_runner_night",
-   "runner": "looping",
-   "child": null,
-   "guess": null,
-   "status": "unsupported",
-   "issues": [
-    "child unresolved"
-   ]
-  },
-  {
-   "effect": "ambient_runners/mp_bog_horizon_flash",
-   "runner": "looping",
-   "child": null,
-   "guess": null,
-   "status": "unsupported",
-   "issues": [
-    "child unresolved"
-   ]
-  },
-  {
-   "effect": "ambient_runners/mp_bog_horizon_flash",
-   "runner": "looping",
-   "child": null,
-   "guess": null,
-   "status": "unsupported",
-   "issues": [
-    "child unresolved"
-   ]
-  }
- ],
+ "effects": [],
  "fxMaterials": {
+  "gfx_water_gush_spill": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_smk_white_atlas": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_whisp_spiral": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_smoke_trail02_godray": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_fire_patch_pm": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_spotlight_lensflare_z80": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_smoke_trail01": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_spotlight_lensflare": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_sun_flare_toujane": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_fire_atlas": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_explosion_flash": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_dark_smoke_atlas_bg": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_snow_sheet_add": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_spark_atlas": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_exp_igc": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_explosion_flash_atlas": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_glow_hs": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_exp_spark": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_fire_patch_ember_add": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_muzflash_m16": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_glow_org": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_muzflash_ak47": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_starburst_1p": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_fire_ball_atlas_sa": {
+   "status": "ok",
+   "issues": [
+    "blend invdestcolor/one"
+   ]
+  },
+  "gfx_dirtchunks_out": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_fire_ball_atlas_z60": {
+   "status": "ok",
+   "issues": [
+    "blend invdestcolor/one"
+   ]
+  },
+  "gfx_spark_field": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_fire_ball_atlas": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_ui_tickring": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_spotlight_beam": {
+   "status": "ok",
+   "issues": [
+    "blend invdestcolor/one"
+   ]
+  },
+  "gfx_ui_quarterring": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_ir_tape": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_water_splash": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_snow_sheet": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_antiaircraft_tracer": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_mud_splash01": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_mud_splash02": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_debris_conc": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_wind_hl_atlas": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_rnd_hit": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "mc/gfx_impact_rock01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_rock01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_rock02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_rock02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_rock03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_rock03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_dirtchunks": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_plaster01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_plaster01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_plaster02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_plaster02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_bullethit_dirt_large": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_bullethit_sand": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_bullethit_sand": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_bloodburst06_atlas": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_bullethit_mudsplash01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_bullethit_mudsplash01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_bullethit_mudsplash02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_bullethit_mudsplash02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_spark_rndhit_atlas": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_spark_rndhit_64": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "mc/gfx_impact_metal02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_metal03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_smokepuff_atlas": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_rockdebri_01": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_rockdebri_02": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_rockdebri_03": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_rockdebri_04": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_bullethit_snow": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_bullethit_snow": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_whisp_spiral_z3": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_grass_piece1": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_grass_piece2": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_crater_dirt": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_crater_dirt": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_glass01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_glass01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_glass02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_glass02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_smk_white_atlas_add": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "cloud_glass": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_foliage_stick": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_foliage_gib1": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_foliage_gib2": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_concrete01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_concrete01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_concrete02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_concrete02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_concrete03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_concrete03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_ceramic01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_ceramic01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_ceramic02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_ceramic02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_asphalt01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_asphalt01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_asphalt02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_asphalt02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_dirt_splash": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_wood01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_wood01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_wood02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_wood02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_wood03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_wood03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_wood_splinter_atlas": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_metal_painted01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal_painted01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_metal_painted02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal_painted02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_metal_painted03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal_painted03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_rain_spray": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_brick01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_brick01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_brick02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_brick02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_water_drip_base": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_smk_white_atlas_z3": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_blood_spatter01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_blood_spatter01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_blood_spatter02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_blood_spatter02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_blood_spatter03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_blood_spatter03": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "cloud_outdoor": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_whitesmoke": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_black01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_black01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_black02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_black02": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_cottonpuff_bg": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_impact_metal01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal01": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "mc/gfx_impact_metal05": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_impact_metal05": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "gfx_jet_flame": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_ash_fallout_add": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_ash_fallout": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_dirt_splash_inside": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_crater_blacktop": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_crater_blacktop": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "cloud_spark_rndhit_64_sort": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "cloud_spark_rndhit_64": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
   "gfx_fog_wisp_afm": {
    "status": "ok",
    "issues": []
@@ -5833,11 +6899,9 @@
    "status": "ok",
    "issues": []
   },
-  "gfx_fire_roar_pm": {
+  "gfx_fire_patch_ember_bg": {
    "status": "ok",
-   "issues": [
-    "blend one/one"
-   ]
+   "issues": []
   },
   "gfx_spotlight_lensflare_glwz20": {
    "status": "ok",
@@ -5845,11 +6909,87 @@
     "blend one/one"
    ]
   },
-  "gfx_smk_white_atlas": {
+  "gfx_fire_roar_pm": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_snow_flakes": {
    "status": "ok",
    "issues": []
   },
-  "gfx_exp_igc": {
+  "gfx_water_splash_ring": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_water_mist": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_water_gush_z64": {
+   "status": "ok",
+   "issues": []
+  },
+  "cloud_snowflake01": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_water_gush_spill_z64": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_mist": {
+   "status": "ok",
+   "issues": []
+  },
+  "mc/gfx_crater_snow_grenade": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "wc/gfx_crater_snow_grenade": {
+   "status": "ok",
+   "issues": [
+    "blend one/invsrcalpha"
+   ]
+  },
+  "cloud_spark_rndhit_64_outdoor": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "cloud_spark_rndhit_64_sort_outdoor": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "gfx_smk_white_atlas_z128": {
+   "status": "ok",
+   "issues": []
+  },
+  "cloud_snowflake02": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_exp_fireball_atlas": {
+   "status": "ok",
+   "issues": [
+    "blend one/one"
+   ]
+  },
+  "cloud_snowflake03": {
+   "status": "ok",
+   "issues": []
+  },
+  "cloud_snowflake04": {
+   "status": "ok",
+   "issues": []
+  },
+  "gfx_antiaircraft_tracer_ir": {
    "status": "ok",
    "issues": [
     "blend one/one"
@@ -5861,76 +7001,11 @@
     "blend one/one"
    ]
   },
-  "gfx_whisp_spiral": {
-   "status": "ok",
-   "issues": []
-  },
-  "mc/gfx_bullethit_mudsplash01": {
-   "status": "missing-texture",
-   "issues": [
-    "blend one/invsrcalpha",
-    "no colour map exported (drawn as a soft round sprite)"
-   ]
-  },
-  "wc/gfx_bullethit_mudsplash01": {
-   "status": "missing-texture",
-   "issues": [
-    "blend one/invsrcalpha",
-    "no colour map exported (drawn as a soft round sprite)"
-   ]
-  },
-  "mc/gfx_bullethit_mudsplash02": {
-   "status": "missing-texture",
-   "issues": [
-    "blend one/invsrcalpha",
-    "no colour map exported (drawn as a soft round sprite)"
-   ]
-  },
-  "wc/gfx_bullethit_mudsplash02": {
-   "status": "missing-texture",
-   "issues": [
-    "blend one/invsrcalpha",
-    "no colour map exported (drawn as a soft round sprite)"
-   ]
-  },
-  "cloud_snowflake01": {
-   "status": "ok",
-   "issues": []
-  },
-  "gfx_mud_splash01": {
-   "status": "ok",
-   "issues": []
-  },
-  "gfx_mud_splash02": {
-   "status": "ok",
-   "issues": []
-  },
-  "gfx_wind_hl_atlas": {
-   "status": "ok",
-   "issues": []
-  },
-  "gfx_smk_white_atlas_add": {
-   "status": "missing-texture",
-   "issues": [
-    "blend one/one",
-    "no colour map exported (drawn as a soft round sprite)"
-   ]
-  },
-  "cloud_glass": {
-   "status": "ok",
-   "issues": []
-  },
   "gfx_spotlight_lensflare_eyeoffset": {
    "status": "missing-texture",
    "issues": [
     "blend one/one",
     "no colour map exported (drawn as a soft round sprite)"
-   ]
-  },
-  "gfx_spotlight_beam": {
-   "status": "ok",
-   "issues": [
-    "blend invdestcolor/one"
    ]
   },
   "gfx_spotlight_lensflare_glwz20_eye10": {
@@ -5945,21 +7020,9 @@
     "blend one/one"
    ]
   },
-  "gfx_antiaircraft_tracer_ir": {
-   "status": "ok",
-   "issues": [
-    "blend one/one"
-   ]
-  },
   "gfx_fire_fuel": {
    "status": "ok",
    "issues": []
-  },
-  "gfx_spotlight_lensflare": {
-   "status": "ok",
-   "issues": [
-    "blend one/one"
-   ]
   }
  },
  "summary": {
@@ -5970,18 +7033,22 @@
   "worldTriangles": 66362,
   "worldMaterials": 161,
   "scriptModels": 32,
+  "dynEnts": 305,
+  "dynModels": 29,
   "imageRefs": {
    "references": 87,
-   "resolved": 76,
+   "resolved": 79,
    "semanticMismatch": 5,
    "fromModels": 386,
    "materialChains": 153,
-   "calibratedChains": 2
+   "calibratedChains": 2,
+   "ownPlaced": 26,
+   "ownOverridden": 0,
+   "ownRejected": 0
   },
   "colourMapRefs": 37,
-  "colourMapRefsUnresolved": 6,
+  "colourMapRefsUnresolved": 4,
   "normalMapsUnswizzled": 0,
-  "alphaTexturesWithoutExact": 0,
-  "seconds": 16.9
+  "alphaTexturesWithoutExact": 0
  }
 }

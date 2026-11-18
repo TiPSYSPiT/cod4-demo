@@ -12,7 +12,7 @@ import { blendOptions, coverageOptions } from './blend.js';
 import { matInfo } from './matinfo.js';
 import { gridLit, objectLighting, materialShading } from './lighting.js';
 import { SHADOW_LAYER } from './shadows.js';
-import { loadDataManifest, dataUrl } from './data.js';
+import { fetchVersioned } from './data.js';
 
 const BASE = 'maps3d/_characters/';
 const D2R = Math.PI / 180;
@@ -52,7 +52,7 @@ const LEG = { le: ['j_hip_le', 'j_knee_le', 'j_ankle_le'], ri: ['j_hip_ri', 'j_k
 const PITCH_BONES = [['j_spinelower', 0.2], ['j_spineupper', 0.25], ['j_spine4', 0.25], ['j_neck', 0.15], ['j_head', 0.15]];
 
 /** world (model space) bind transforms of a bone list -> arrays of {p: Vector3, q: Quaternion} */
-export function bindWorld(bones) {
+function bindWorld(bones) {
   return bones.map(b => ({ p: new THREE.Vector3(...b.pos), q: new THREE.Quaternion(...b.quat).normalize() }));
 }
 
@@ -166,13 +166,6 @@ export function toLocal(bones, world) {
   });
 }
 
-/** fetch with two retries on a network error (a dropped connection under many parallel loads) */
-async function fetchRetry(url) {
-  for (let i = 0; ; i++) {
-    try { await loadDataManifest(); return await fetch(dataUrl(url)); } catch (err) { if (i >= 2) throw err; await new Promise(r => setTimeout(r, 300 * (i + 1))); }
-  }
-}
-
 /* ---------- library: one load per model name ---------- */
 export class CharacterLibrary {
   constructor(texture, base = BASE) {
@@ -183,7 +176,7 @@ export class CharacterLibrary {
   }
   async available() {
     if (!this.index) {
-      try { const r = await fetchRetry(this.base + 'index.json'); this.index = r.ok ? await r.json() : {}; }
+      try { const r = await fetchVersioned(this.base + 'index.json'); this.index = r.ok ? await r.json() : {}; }
       catch (err) { this.index = {}; }
     }
     return this.index;
@@ -199,26 +192,26 @@ export class CharacterLibrary {
   loaded(name) { return this.resolved && this.resolved.get(name) || null; }
   /** weapons.json (format 2): weapon -> its world models by variant and its knife, Promod's apart (null: not exported) */
   async weaponTable() {
-    if (!this.weaponsReady) this.weaponsReady = fetchRetry(this.base + 'weapons.json').then(r => r.ok ? r.json() : null)
+    if (!this.weaponsReady) this.weaponsReady = fetchVersioned(this.base + 'weapons.json').then(r => r.ok ? r.json() : null)
       .then(j => j && j.weapons ? j : null).catch(() => null);
     return this.weaponsReady;
   }
   /** viewmodels.json: the first-person view models (viewmodel.js; null when not exported) */
   async viewModels() {
-    if (!this.viewReady) this.viewReady = fetchRetry(this.base + 'viewmodels.json').then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!this.viewReady) this.viewReady = fetchVersioned(this.base + 'viewmodels.json').then(r => r.ok ? r.json() : null).catch(() => null);
     return this.viewReady;
   }
   /** a data file of the library (a view animation) -> ArrayBuffer */
   async binary(file) {
-    const r = await fetchRetry(this.base + file);
+    const r = await fetchVersioned(this.base + file);
     if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + file);
     return r.arrayBuffer();
   }
   async _load(name) {
     const idx = await this.available();
     if (!idx[name]) throw new Error('character model ' + name + ' not exported');
-    const meta = await (await fetchRetry(this.base + idx[name].file)).json();
-    const bin = await (await fetchRetry(this.base + meta.file)).arrayBuffer();
+    const meta = await (await fetchVersioned(this.base + idx[name].file)).json();
+    const bin = await (await fetchVersioned(this.base + meta.file)).arrayBuffer();
     const S = meta.sections;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bin, S.position.offset, S.position.length / 4), 3));
@@ -280,11 +273,55 @@ export class CharacterLibrary {
 }
 
 /* ---------- one player's character ---------- */
+/** A character's skeleton for three.js. Its matrices are written by the character when its pose or place changed
+ *  (Character.updateSkeleton) - three.js computes a skeleton's matrices and uploads its bone texture in every render() that
+ *  draws one of its meshes (the sun's two maps, a lamp's map, the frame, X-Ray's two passes per player), also when no bone moved. */
+class CharacterSkeleton extends THREE.Skeleton {
+  update() {}
+  write() { super.update(); }
+}
+
+/** A character's root in the scene. The bones are not scene objects below it (three.js walked each of them several times a
+ *  frame: the matrices for the shadow passes and again for the frame, each pass's search for what to draw); when three.js
+ *  brings the scene's matrices up to date, the character's own pass over its bones follows here. */
+class CharacterGroup extends THREE.Group {
+  constructor(character) {
+    super();
+    this.character = character;
+    this.walked = new THREE.Matrix4();                 // the world matrix its meshes' matrices were last computed for
+    this.walked.elements[0] = NaN;                     // (none yet)
+  }
+  updateMatrixWorld(force) {
+    // the group itself: Object3D.updateMatrixWorld's own part
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    if (this.matrixWorldNeedsUpdate || force) {
+      if (this.matrixWorldAutoUpdate === true) {
+        if (this.parent === null) this.matrixWorld.copy(this.matrix); else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+      }
+      this.matrixWorldNeedsUpdate = false;
+    }
+    // Its meshes (body, head, their LODs) have no transform of their own: their world matrices and bind inverses follow from
+    // the group's alone. three.js computes them in every update of the scene - two a frame, also for the characters that are
+    // hidden (cached models, pooled corpses); here only when the group's matrix is another one.
+    if (!this.walked.equals(this.matrixWorld)) {
+      this.walked.copy(this.matrixWorld);
+      const children = this.children;
+      for (let i = 0; i < children.length; i++) children[i].updateMatrixWorld(true);
+    }
+    // (a hidden character - a cached model, a pooled corpse, the first-person camera's own player: when one asks, updateWorld)
+    if (this.visible) this.character.updateSkeleton();
+  }
+}
+
 export class Character {
-  /** body, head: loaded library models (head may be null) */
+  /** body, head: loaded library models (head may be null).
+   *  The skeleton: THREE.Bone objects in a tree of their own (this.rig), outside the scene graph. Their world matrices, the
+   *  skeletons' matrices and the meshes on tag bones are computed in one pass (updateSkeleton) - with the scene's matrices
+   *  (the group's updateMatrixWorld), or at once by updateWorld(), which whoever reads a bone's matrixWorld or a weapon's
+   *  outside a render calls first. Do not use a bone's updateWorldMatrix / getWorldPosition: its parents end at the rig. */
   constructor(body, head) {
     this.body = body; this.head = head;
-    this.group = new THREE.Group();
+    this.group = new CharacterGroup(this);
     this.group.name = 'character';
     // body skeleton
     const local = toLocal(body.bones, body.bind);
@@ -294,15 +331,17 @@ export class Character {
     this.restLocal = new Map(body.bones.map((b, i) => [b.name, local[i].p.clone()]));
     this.restQuat = local.map(l => l.q.clone());
     this.bodyMesh = new THREE.SkinnedMesh(body.geo, body.mats);
-    for (let i = 0; i < this.bones.length; i++) if (body.bones[i].parent < 0) this.bodyMesh.add(this.bones[i]);
+    this.rig = new THREE.Object3D();
+    for (let i = 0; i < this.bones.length; i++) if (body.bones[i].parent < 0) this.rig.add(this.bones[i]);
     // an explicit bind matrix: without it three.js recomputes the inverses from the current bones
-    this.bodyMesh.bind(new THREE.Skeleton(this.bones, body.inverses), IDENTITY);
+    this.bodyMesh.bind(new CharacterSkeleton(this.bones, body.inverses), IDENTITY);
     // culled by a fixed sphere around the player (feet at the origin: standing, crouched, prone and animated within
     // it) - each pass (the view, the sun's near / far map, the lamps' maps) draws only the players in its view
     this.bodyMesh.boundingSphere = CHARACTER_SPHERE;
     this.bodyMesh.layers.enable(SHADOW_LAYER);                 // casts the sun's shadow (shadows.js)
     this.group.add(this.bodyMesh);
     this.triangles = body.triangles;
+    this.lodDist = 0;                                          // (the distance of the last setLod)
     // head: the body's bones by name + its own (face, fingers); its own bind space
     if (head) {
       const hl = toLocal(head.bones, head.bind);
@@ -317,7 +356,7 @@ export class Character {
       // cap's bone) - a translation track is an offset on the model's own position (DObjCalcSkel), as for the body
       head.bones.forEach((b, i) => { if (!this.byName.has(b.name) && !this.restLocal.has(b.name)) this.restLocal.set(b.name, hl[i].p.clone()); });
       this.headMesh = new THREE.SkinnedMesh(head.geo, head.mats);
-      this.headMesh.bind(new THREE.Skeleton(hb, head.inverses), IDENTITY);
+      this.headMesh.bind(new CharacterSkeleton(hb, head.inverses), IDENTITY);
       this.headMesh.boundingSphere = CHARACTER_SPHERE;
       this.headMesh.layers.enable(SHADOW_LAYER);
       this.group.add(this.headMesh);
@@ -338,6 +377,65 @@ export class Character {
     this.stance = null;
     this.pitchBones = PITCH_BONES.map(([n, share]) => [this.byName.get(n), share]).filter(x => x[0]);
     this.tmpQ = new THREE.Quaternion();
+    // updateSkeleton's pass: every bone after its parent, with the world matrix it hangs on (a root bone: the body mesh's, as
+    // when the bones were the mesh's children); the meshes on tag bones as [mesh, bone, ...]
+    this.order = []; this.parentWorld = [];
+    const walk = (b, world) => { this.order.push(b); this.parentWorld.push(world); for (const c of b.children) walk(c, b.matrixWorld); };
+    for (const b of this.rig.children) walk(b, this.bodyMesh.matrixWorld);
+    this.skeletons = head ? [this.bodyMesh.skeleton, this.headMesh.skeleton] : [this.bodyMesh.skeleton];
+    this.attached = [];
+    this.stale = true;                                 // the bones or the attached meshes changed since the last pass
+    this.placed = new THREE.Matrix4();                 // the body mesh's world matrix of the last pass
+  }
+
+  /** the bones' world matrices, the skeletons' matrices (and their textures) and the attached meshes' world matrices, if the
+   *  pose or the character's place changed since the last pass. The same arithmetic as three.js' own (Object3D.updateMatrixWorld
+   *  down the bones, Skeleton.update), once instead of once per walk of the scene. The body mesh's world matrix must be current. */
+  updateSkeleton() {
+    const base = this.bodyMesh.matrixWorld;
+    if (!this.stale && this.placed.equals(base)) return;
+    this.stale = false;
+    this.placed.copy(base);
+    const order = this.order, parentWorld = this.parentWorld;
+    for (let i = 0; i < order.length; i++) {
+      const b = order[i];
+      b.matrix.compose(b.position, b.quaternion, b.scale);
+      b.matrixWorld.multiplyMatrices(parentWorld[i], b.matrix);
+    }
+    const S = this.skeletons, A = this.attached;
+    for (let i = 0; i < S.length; i++) S[i].write();
+    for (let i = 0; i < A.length; i += 2) A[i].matrixWorld.multiplyMatrices(A[i + 1].matrixWorld, A[i].matrix);
+  }
+
+  /** the same now, outside a render (the scene's matrices may be last frame's): the character's place first */
+  updateWorld() {
+    this.bodyMesh.updateWorldMatrix(true, false);
+    this.updateSkeleton();
+  }
+
+  /** a rigid mesh on a bone (the weapon on tag_weapon_right, the knife on tag_inhand): its world matrix is the bone's
+   *  (updateSkeleton). In the scene it hangs below the group, beside the body's LOD meshes: the game picks each model
+   *  of a player by that model's own LOD distances (DObjGetLodForDist per model), so the weapon is drawn whichever body
+   *  LOD is shown, up to its own last LOD distance (held) */
+  attach(mesh, bone) {
+    mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false;
+    this.group.add(mesh);
+    this.attached.push(mesh, bone);
+    this.stale = true;
+  }
+
+  /** shows / hides the held mesh `mesh` (the weapon, the knife; null: none) for the LOD distance d: the game draws a
+   *  model up to its last LOD's distance and not beyond (XModelGetLodForDist returns -1, xmodel_utils.cpp:94) - a
+   *  weapon model's is 1000 .. 2000 units (model.lodDist, weapons.json; without it: always). Only LOD 0 of a weapon is
+   *  exported, so it is the one drawn up to there. The 8 % hysteresis of the body's LODs; `fresh`: a mesh just taken
+   *  into the hand has no state to hold on to. -> whether it switched */
+  held(mesh, d, fresh) {
+    if (!mesh) return false;
+    const far = mesh.userData.model.lodDist, on = !(far > 0) || d < far * (fresh ? 1 : mesh.visible ? 1.08 : 0.92);
+    if (on === mesh.visible) return false;
+    mesh.visible = on;
+    this.triangles += on ? mesh.userData.triangles : -mesh.userData.triangles;
+    return true;
   }
 
   /** stance pose + view pitch (degrees, > 0 looks down). The group carries position and yaw. */
@@ -347,8 +445,11 @@ export class Character {
       this.stance = stance;
       this.bones.forEach((b, i) => { b.position.copy(P[i].p); b.quaternion.copy(P[i].q); });
       this.pitchBase = this.pitchBones.map(([b]) => b.quaternion.clone());
-      this.pitchWorld = this.pitchBones.map(([b]) => { b.updateWorldMatrix(true, false); return new THREE.Quaternion().setFromRotationMatrix(b.matrixWorld).premultiply(this.group.getWorldQuaternion(new THREE.Quaternion()).invert()); });
+      this.stale = true;
+      this.updateWorld();                                // (the stance pose's world matrices)
+      this.pitchWorld = this.pitchBones.map(([b]) => new THREE.Quaternion().setFromRotationMatrix(b.matrixWorld).premultiply(this.group.getWorldQuaternion(new THREE.Quaternion()).invert()));
     }
+    this.stale = true;
     // bend about the model's lateral axis (Y): in the bone's local frame q_local * (W^-1 * R * W)
     const p = Math.max(-80, Math.min(80, pitch || 0)) * (stance === 'prone' ? 0.4 : 1);
     this.pitchBones.forEach(([b, share], k) => {
@@ -361,9 +462,12 @@ export class Character {
 
   /** the LOD of each part for an eye at distance d (units, already scaled by the view's zoom): XModelGetLodForDist -
    *  the first LOD whose distance is beyond d (8 % hysteresis around the current one's bounds); the last one beyond
-   *  its own distance too (players are never culled by distance) -> whether a part switched */
+   *  its own distance too (players are never culled by distance); the held weapon and knife up to their own last LOD
+   *  distance (held) -> whether a part switched */
   setLod(d) {
-    let changed = false;
+    this.lodDist = d;
+    let changed = this.held(this.weapon, d);
+    if (this.held(this.knife, d)) changed = true;
     for (const P of this.parts) {
       const L = P.model.lods;
       if (!L || L.length < 2) continue;
@@ -394,7 +498,7 @@ export class Character {
   setWeapon(model) {
     const name = model ? model.name : null;
     if (this.weaponName === name) return;
-    if (this.weapon) { this.weapon.visible = false; this.triangles -= this.weapon.userData.triangles; }
+    if (this.weapon && this.weapon.visible) { this.weapon.visible = false; this.triangles -= this.weapon.userData.triangles; }
     this.weaponName = name;
     this.weapon = null;
     const tag = model && this.byName.get('tag_weapon_right');
@@ -408,12 +512,12 @@ export class Character {
       // (culled by the model's own bounds: a rigid mesh on a tag)
       m.layers.enable(SHADOW_LAYER);
       m.userData.triangles = model.triangles;
-      tag.add(m);
+      this.attach(m, tag);
       this.weapons.set(name, m);
     }
-    m.visible = true;
+    m.visible = false;
     this.weapon = m;
-    this.triangles += model.triangles;
+    this.held(m, this.lodDist, true);                    // (shown, unless beyond its last LOD distance at the last setLod)
   }
 
   /** the knife of a knife melee on tag_inhand (cg_players_mp.cpp: worldKnifeModel while the torso animation is a
@@ -421,7 +525,7 @@ export class Character {
   setKnife(model) {
     const name = model ? model.name : null;
     if (this.knifeName === name) return;
-    if (this.knife) { this.knife.visible = false; this.triangles -= this.knife.userData.triangles; }
+    if (this.knife && this.knife.visible) { this.knife.visible = false; this.triangles -= this.knife.userData.triangles; }
     this.knifeName = name;
     this.knife = null;
     const tag = model && this.byName.get('tag_inhand');
@@ -435,12 +539,12 @@ export class Character {
       // (culled by the model's own bounds: a rigid mesh on a tag)
       m.layers.enable(SHADOW_LAYER);
       m.userData.triangles = model.triangles;
-      tag.add(m);
+      this.attach(m, tag);
       this.knives.set(name, m);
     }
-    m.visible = true;
+    m.visible = false;
     this.knife = m;
-    this.triangles += model.triangles;
+    this.held(m, this.lodDist, true);
   }
 
   /** names of all bones this character can animate (body + head) */
@@ -458,7 +562,7 @@ export class Character {
     if (!this.mixer) {
       // the mixer keeps the pose at binding time as the 'original' state: start from the bind pose
       this.bones.forEach((b, i) => { b.position.copy(this.restLocal.get(b.name)); b.quaternion.copy(this.restQuat[i]); });
-      this.mixer = new THREE.AnimationMixer(this.group); this.actions = new Map();
+      this.mixer = new THREE.AnimationMixer(this.rig); this.actions = new Map();
     }
     for (const a of this.actions.values()) a.weight = 0;
     for (const l of layers) {
@@ -481,6 +585,7 @@ export class Character {
     const M = this.mixed || (this.mixed = new Float32Array(7 * this.bones.length));
     this.bones.forEach((b, i) => { b.position.toArray(M, 7 * i); b.quaternion.toArray(M, 7 * i + 3); });
     this.stance = null;                                // a static pose has to be set again
+    this.stale = true;
     this.bendPitch(pitch, stance);
   }
 
@@ -495,6 +600,7 @@ export class Character {
       this.ctrl = { root: this.byName.get('tag_origin'), bones, q: new THREE.Quaternion(), W: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'ZYX') };
     }
     const { root, bones, q, W, e } = this.ctrl;
+    this.stale = true;
     const angles = (a, k) => q.setFromEuler(e.set(a[k + 2] * D2R, a[k] * D2R, a[k + 1] * D2R, 'ZYX'));   // yaw · pitch · roll
     if (root) {
       root.quaternion.premultiply(angles(c.tag, 0));
@@ -505,7 +611,7 @@ export class Character {
       if (!a[3 * k] && !a[3 * k + 1] && !a[3 * k + 2]) continue;
       // the parent's orientation in the root's frame
       W.identity();
-      for (let o = bone.parent; o && o !== root && o !== this.bodyMesh; o = o.parent) W.premultiply(o.quaternion);
+      for (let o = bone.parent; o && o !== root && o !== this.rig; o = o.parent) W.premultiply(o.quaternion);
       angles(a, 3 * k);
       const Wi = W.clone().invert();
       bone.quaternion.premultiply(Wi.multiply(q).multiply(W)).normalize();
@@ -518,9 +624,9 @@ export class Character {
     if (!p) return;
     const W = new THREE.Quaternion(), R = new THREE.Quaternion(), d = new THREE.Quaternion();
     for (const [b, share] of this.pitchBones) {
-      // model-space orientation of the bone: the product of the local rotations up to the mesh
+      // model-space orientation of the bone: the product of the local rotations up to the rig
       W.copy(b.quaternion);
-      for (let o = b.parent; o && o !== this.bodyMesh; o = o.parent) W.premultiply(o.quaternion);
+      for (let o = b.parent; o && o !== this.rig; o = o.parent) W.premultiply(o.quaternion);
       W.normalize();                                   // invert() is the conjugate: exact for unit quaternions only
       R.setFromAxisAngle(AX.y, p * share * D2R);
       d.copy(W).invert().multiply(R).multiply(W);
@@ -538,7 +644,7 @@ export class AnimationLibrary {
   load() {
     if (!this.ready) this.ready = (async () => {
       try {
-        const r = await fetchRetry(this.base + 'anims.json');
+        const r = await fetchVersioned(this.base + 'anims.json');
         if (!r.ok) return false;
         this.meta = await r.json();
         this.aliases = this.meta.aliases || {};
@@ -551,7 +657,7 @@ export class AnimationLibrary {
   }
   fetchFile(file) {
     if (!this.loading.has(file)) {
-      this.loading.set(file, fetchRetry(this.base + file).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+      this.loading.set(file, fetchVersioned(this.base + file).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
         .then(buf => { this.bins.set(file, buf); if (this.onLoaded) this.onLoaded(file); return buf; })
         .catch(err => { console.warn('animation', file, err); this.bins.set(file, null); return null; }));
     }

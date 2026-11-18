@@ -1,8 +1,9 @@
-/* POV damage statistics - DemoData.povDamage, the one data source of the "POV Damage" tab, its
- * health chart and the JSON export. DOM-free (runs in the worker).
+/* POV damage statistics - DemoData.povDamage, part of the JSON export (the 2D viewer this analysis
+ * comes from shows them in a "POV Damage" tab with a health chart; this viewer has none). DOM-free
+ * (runs in the worker).
  *
  * A client demo contains only the recording player's (POV) view. What is exact and what is derived
- * (measured on all 56 sample demos, docs/ANALYSIS.md "POV damage"):
+ * (measured on all 56 sample demos; the 2D viewer's ANALYSIS.md, "POV damage"):
  *   exact    health (player state stats[0]); every damage raises damageEvent by 1 and damageCount =
  *            the health lost; bullet hits on the POV (EV_BULLET_HIT_CLIENT_*) with attacker and
  *            weapon; kills and deaths (obituary); the hit-marker sound "mp_hit_alert" the server

@@ -206,7 +206,7 @@ const IMPACT_ROW = { bullet_small: 0, bullet_large: 2, shotgun: 4, bullet_ap: 6,
  *  normal, surface}] per pellet that hit, or null (no sample / not a bullet weapon)
  *  (also used by tools/validate) */
 /** the recorder's player state commandTime of the last snapshot at or before t (DemoData psCommandTime) */
-export function commandTimeAt(M, t) {
+function commandTimeAt(M, t) {
   const C = M.d.psCommandTime;
   if (!C || !C.t.length) return null;
   let lo = 0, hi = C.t.length;
@@ -225,7 +225,7 @@ const SERVER_HIT_MS = 100;
 
 /** the recorder's player state of the client's frame (the snapshot at t) when it is client cl's
  *  (DemoData psAim) -> index or -1: the client fires that player's shots from its player state */
-export function ownShotState(M, cl, t) {
+function ownShotState(M, cl, t) {
   const P = M.d.psAim;
   if (!P || !P.t.length) return -1;
   let lo = 0, hi = P.t.length;
@@ -456,7 +456,7 @@ function penetrate(tracer, depths, start, end, hit, out, entry, exit) {
  *  [trTime, trType, base xyz, delta xyz], times relative to the demo start) at t -> {origin, axis}
  *  (axis 0 = the direction of flight; CG_PlayBoltedEffect's tag_fx points along the rocket), or null
  *  outside the segments. TR_LINEAR(_STOP) 2 / 3, TR_GRAVITY 5 (g = 800); others stand still */
-export function projectileFrame(g, t, gravity = 800) {
+function projectileFrame(g, t, gravity = 800) {
   const S = g.segments;
   if (!S || !S.length || t < S[0][0] - 100) return null;
   let i = S.length - 1;
@@ -675,11 +675,17 @@ function axisMsec(elapsed, rest) {
 export class FxSystem {
   /** dir: maps3d/<map>/ -> FxSystem: the map's fx.json and the shared maps3d/_fx/common.json (the
    *  weapons' effects, the impact effects); null if neither exists */
-  static async load(dir, lightGrid = null, lights = null, sunIndex = 1) {
-    const get = url => fetchJSON(url).catch(err => { if (!/HTTP 404/.test(err.message)) console.warn('effects:', err.message); return null; });
-    const [map, common] = await Promise.all([get(dir + 'fx.json'), get('maps3d/_fx/common.json')]);
+  static async load(dir, lightGrid = null, lights = null, sunIndex = 1, files = null) {
+    const [map, common] = await (files || FxSystem.fetch(dir));
     if (!map && !common) return null;
     return new FxSystem(map || { effects: [], defs: {}, materials: {} }, common, lightGrid, lights, sunIndex);
+  }
+
+  /** the two files of load(); they need nothing of the map, so view3d.js asks for them beside the map's -> Promise of
+   *  [fx.json or null, common.json or null] */
+  static fetch(dir) {
+    const get = url => fetchJSON(url).catch(err => { if (!/HTTP 404/.test(err.message)) console.warn('effects:', err.message); return null; });
+    return Promise.all([get(dir + 'fx.json'), get('maps3d/_fx/common.json')]);
   }
 
   constructor(data, common, lightGrid, lights, sunIndex) {
@@ -688,6 +694,8 @@ export class FxSystem {
     // the impact table (12 rows: impactType, + 1 for exit wounds; 29 surfaces + 4 flesh kinds); the
     // map's own when its names could be read, else the shared one (they are the same on the stock maps)
     this.impacts = data.impacts || (common && common.impacts) || null;
+    // the effects Promod's fast file replaces by definitions without any element (setWeaponOverrides)
+    this.promodEmpty = (common && common.promod && common.promod.emptyFx) || [];
     const materials = Object.assign({}, common ? common.materials : {}, data.materials);
     this.lightGrid = lightGrid;
     this.sight = lightGrid && lightGrid.sight;
@@ -706,13 +714,15 @@ export class FxSystem {
     this.batches = new Map();
     const loader = new THREE.TextureLoader();
     for (const [name, m] of Object.entries(materials)) {
-      if (m.skip || m.missing) continue;
+      // (a material whose colour map the export could not name or read is not drawn: every effect material of the
+      // game has a colour map - an absent sprite is closer to the game than the white disc that stood in for it)
+      if (m.skip || m.missing || !m.texture) continue;
       // additive (the destination factor one: one/one, srcalpha/one, invdestcolor/one - order-independent,
       // not sorted); the colour times alpha in the shader where the source factor has no alpha (blend.js)
       const add = (blendFactors(m.blend) || [])[1] === 'one', decal = /^[mw]c\//.test(name);
       const premul = premultiplies(m.blend);
-      const tex = m.texture ? loadTexture('maps3d/' + m.texture, loader) : null;
-      if (tex) { tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; }
+      const tex = loadTexture('maps3d/' + m.texture, loader);
+      tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
       const tint = m.colorTint || [1, 1, 1, 1];
       // the game's blend factors (blend.js) - an unmapped one (e.g. invdestcolor/one, the light beams and
       // fire balls) drawn with normal blending showed its black texels as black cards
@@ -730,8 +740,7 @@ void main() { vUv = uv; vColor = color; gl_Position = projectionMatrix * modelVi
 uniform sampler2D uMap; uniform vec4 uTint;
 varying vec2 vUv; varying vec4 vColor;
 void main() {
-  ${tex ? 'vec4 t = texture2D(uMap, vUv);' : 'float r = length(vUv * 2.0 - 1.0); vec4 t = vec4(1.0, 1.0, 1.0, clamp(1.0 - r, 0.0, 1.0));'}
-  vec4 c = t * vColor * uTint;
+  vec4 c = texture2D(uMap, vUv) * vColor * uTint;
   ${premul ? 'gl_FragColor = vec4(c.rgb * c.a, c.a);' : 'gl_FragColor = c;'}
 }`,
         side: THREE.DoubleSide, forceSinglePass: true, depthTest: true, ...blend,      // (one pass: mapLoader.js)
@@ -769,8 +778,17 @@ void main() {
 
   /** the effects the demo records (M: app/match.js Match), on the game's clock (server time) */
   /** a Promod demo: the weapons' effects and spread of Promod's weapon files (viewmodels.json "promod":
-   *  no muzzle flashes, the snipers' smaller hip spread) - before setDemo */
+   *  no muzzle flashes, the snipers' smaller hip spread) and Promod's own effects (_fx/common.json "promod":
+   *  the bullet impacts of the small calibres, the impacts on wood / metal / cloth, the mud decals and the car
+   *  glass are definitions without any element in its fast file) - before setDemo */
   setWeaponOverrides(promod) {
+    // the emptied effects stay in the table, without elements: whatever starts one (the impact table, a script's
+    // effect, an element's effect on impact or its emitted effect, a runner) draws nothing, and the demo's other
+    // effects keep their place in the list - their random seeds
+    for (const name of this.promodEmpty) {
+      if (this.defs[name]) this.defs[name] = { name, flags: 0, msecLoopingLife: 0, counts: [0, 0, 0], elems: [] };
+    }
+    for (const eff of this.effects) if (eff.def && eff.def.name && this.promodEmpty.includes(eff.def.name)) eff.def = this.defs[eff.def.name];
     for (const [name, pm] of Object.entries(promod || {})) {
       const W = this.weapons[name];
       if (!W) continue;
@@ -840,7 +858,6 @@ void main() {
       ejects.delete(cl);
     }
     for (const [cl, a] of ejects) this.brass.push({ cl, times: a.sort((x, y) => x - y), last: a.map(() => false) });
-    this.flashDur = new Map();
     // the server's flesh impacts per shooter (?shots=server): impact rows [t, x, y, z, dir, surface, weapon,
     // flags, shooter], surface 7 = flesh
     this.serverHits = new Map();
@@ -987,7 +1004,7 @@ void main() {
    *  (CG_GuessSpreadForWeapon) scaled by the speed, the random of CG_BulletEndpos - traced against the
    *  world; the effect is the impact table's for the weapon and the surface hit */
   worldImpacts(t) {
-    const M = this.M, rel = t - this.t0;
+    const rel = t - this.t0;
     for (const { cl, times } of this.shots) {
       let lo = 0, hi = times.length;
       while (lo < hi) { const k = (lo + hi) >> 1; if (times[k] < rel - IMPACT_MS) lo = k + 1; else hi = k; }
@@ -1829,7 +1846,8 @@ void main() {
     for (const list of this.modelPool.values()) for (const m of list) for (const x of m.material) x.dispose();
     for (const b of this.batches.values()) {
       b.mesh.geometry.dispose();
-      if (b.mesh.material.uniforms.uMap.value) b.mesh.material.uniforms.uMap.value.dispose();
+      const u = b.mesh.material.uniforms;                  // (none in audit mode: audit.js swapped the material)
+      if (u && u.uMap.value) u.uMap.value.dispose();
       b.mesh.material.dispose();
     }
   }

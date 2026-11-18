@@ -1,5 +1,5 @@
 /* Delta decoding of CoD4 snapshots: player state, entities, client states.
- * Port of python/cod4demo/delta.py (engine: KisakCOD msg_mp.cpp / cl_parse_mp.cpp).
+ * Port of the 2D viewer's Python reference parser, delta.py (engine: KisakCOD msg_mp.cpp / cl_parse_mp.cpp).
  * All values are kept as raw 32-bit patterns (unsigned numbers). */
 C4.define('delta', function (C4) {
   'use strict';

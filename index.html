@@ -4,10 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Content-Security-Policy: only the site's own files. The sha256 is the hash of the import map below - it must be
-       recomputed when the import map changes (README, Deploy); blob: = the parser and GIF workers. The CDN alternative of
+       recomputed when the import map changes (README, Deploy); blob: = the workers (the parser's, the GIF encoder's and
+       the texture decoder's are all built from a Blob - no worker file is loaded), the images the texture decoder hands
+       over (img-src); data: = the select's arrow in css/styles.css. No media element is used. The CDN alternative of
        the import map would also need that host in script-src. connect-src https: = a demo link (?demoUrl=, js/app/demoUrl.js)
        downloads its .dm_1 from any https:// host; with an allowlist in DEMO_URL_CONFIG, name the same hosts here. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Mne3CI18ZSns61UE2acmcxBJb8wPiixDKJMLGynStww='; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Mne3CI18ZSns61UE2acmcxBJb8wPiixDKJMLGynStww='; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>CoD4 Demo Viewer</title>
   <meta name="description" content="Call of Duty 4 demo (.dm_1) replay in 2D and 3D - parsed locally in the browser.">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -50,11 +52,11 @@
     </div>
   </header>
 
-  <main id="app">
+  <main>
     <section id="dropzone" class="dropzone">
-      <div class="dropzone-inner">
+      <div>
         <!-- (the icons of the static markup are in the HTML, so the drop zone is complete even when the scripts do not run) -->
-        <div class="drop-icon" id="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg></div>
+        <div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg></div>
         <h1>Drop a CoD4 demo here</h1>
         <p>or <label class="link">choose a file<input type="file" id="file-input-2" accept=".dm_1,.DM_1" hidden></label> (<code>.dm_1</code>, stock CoD4 or CoD4X)</p>
         <p class="muted">The file is read locally in your browser. Nothing is uploaded.</p>
@@ -84,7 +86,7 @@
           </div>
           <div class="sec feed-sec" id="sec-feed">
             <button class="sec-h" type="button" aria-expanded="true">Kill feed &amp; bomb<span class="grow"></span></button>
-            <div class="sec-body map-events" id="feed"></div>
+            <div class="sec-body" id="feed"></div>
           </div>
         </aside>
         <button class="ib glass drawer-open" id="drawer-open" type="button" title="Show the teams and kill feed panel" aria-label="Show panel" hidden></button>
@@ -114,7 +116,7 @@
     </section>
   </main>
 
-  <!-- demo parser + analysis (classic scripts from cod4-demo, DOM-free, also run inside the worker) -->
+  <!-- demo parser + analysis (classic scripts, from the 2D viewer this project started from; DOM-free, also run inside the worker) -->
   <script src="js/c4/core/c4.js"></script>
   <script src="js/c4/parser/tables.js"></script>
   <script src="js/c4/parser/huffman.js"></script>
@@ -132,14 +134,13 @@
   <script src="js/c4/analysis/rounds.js"></script>
   <script src="js/c4/analysis/events.js"></script>
   <script src="js/c4/analysis/povDamage.js"></script>
-  <script src="js/c4/analysis/sight.js"></script>
   <script src="js/c4/analysis/ownKills.js"></script>
   <script src="js/c4/analysis/combat.js"></script>
   <script src="js/c4/analysis/build.js"></script>
   <script src="js/c4/analysis/worker.js"></script>
   <script src="assets/maps/maps.js"></script>
   <script src="assets/maps/usermaps.js"></script>
-  <!-- UI building blocks from cod4-demo (tables, 2D renderer, heatmap, video export) -->
+  <!-- UI building blocks, from the same 2D viewer (tables, 2D renderer, heatmap, video export) -->
   <script src="js/c4/ui/dom.js"></script>
   <script src="js/c4/ui/overview.js"></script>
   <script src="js/c4/ui/scoreboard.js"></script>

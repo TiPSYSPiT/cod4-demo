@@ -1,4 +1,5 @@
-/* App shell: file loading (worker), the app facade the cod4-demo UI modules expect, the 2D/3D
+/* App shell: file loading (worker), the app facade the UI modules of js/c4/ui expect (they come from the 2D viewer this
+ * project started from, with its parser and analysis), the 2D/3D
  * toggle, the rail of view options with its popovers, the drawer, the match-details overlay and
  * keyboard shortcuts. One Replay (shared state) per demo. */
 import { Match } from './match.js';
@@ -18,9 +19,9 @@ const $ = id => document.getElementById(id);
 // the view (2D / 3D): stored only when the viewer switches it (the toggle, V) - not by the start, a deep link or the
 // fallback to 2D after a 3D error; a demo opens in 3D otherwise (settings.js: the old key, written at every start, is
 // dropped once)
-const VIEW_KEY = 'cod4demo3d.view2';
+const VIEW_KEY = 'cod4demo.view2';
 migrateSettings();
-const DRAWER_KEY = 'cod4demo3d.drawer';      // 'open' / 'closed' and '.teams' / '.feed' ('closed': section folded)
+const DRAWER_KEY = 'cod4demo.drawer';      // 'open' / 'closed' and '.teams' / '.feed' ('closed': section folded)
 
 // source: the demo link the shown demo came from ({url, name, autoplay}; demoUrl.js), null for a file; download: the
 // AbortController of a link's download in progress
@@ -30,7 +31,7 @@ try { const v = localStorage.getItem(VIEW_KEY); if (v === '2d' || v === '3d') st
 
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-/* ---- app facade (used by cod4-demo's UI modules: scoreboard, rounds, chat, events, popups) ---- */
+/* ---- app facade (used by the UI modules of js/c4/ui: scoreboard, rounds, chat, events, popups) ---- */
 const app = {
   get data() { return state.data; },
   playerNode(cl, opts = {}) {
@@ -141,6 +142,7 @@ async function load(file, source = null) {
   worker.onmessage = ev => {
     const m = ev.data;
     if (m.type === 'progress') setProgress(m.value);
+    else if (m.type === 'map') { if (loadId === state.loadId) prefetch3d(m.map); }
     else if (m.type === 'done') { worker.terminate(); state.worker = null; finish(m.data, loadId); }
     else if (m.type === 'error') { worker.terminate(); state.worker = null; failDemo(m.message, m.invalid, m.stack); }
   };
@@ -166,12 +168,9 @@ function parseMainThread(buffer, loadId) {
 
 function finish(data, loadId) {
   if (loadId !== state.loadId) return;
-  // the own-kill sight test of cod4-demo is not part of this viewer: finish its summary without walls
-  delete data.sightJob;
-  if (data.ownKills) {
-    try { C4.ownKills.applySight(data.ownKills, null, null, data.players, data.meta.map, 'sight lines are not tested in this viewer'); }
-    catch (err) { console.warn(err); }
-  }
+  // "unseen" of the own-kill metrics (ownKills.js) is the view cones' verdict: the 2D viewer's sight test through the
+  // map geometry is not part of this viewer - the summary says so
+  if (data.ownKills) data.ownKills.sight = { method: 'cone', map: data.meta.map || null, reason: 'sight lines are not tested in this viewer' };
   if (!data.positions || !Object.keys(data.positions).length) {
     return fail('The demo was read, but it contains no player positions - nothing to replay. ' +
       'The demo may be damaged or recorded with an unsupported protocol (' + (data.meta.protocolLabel || 'unknown') + ').');
@@ -313,8 +312,32 @@ function show(data) {
   }
 }
 
-/* ---- 2D / 3D toggle (the 3D module and three.js load on first use) ---- */
+/* ---- 2D / 3D toggle (the 3D module and three.js load on first use - or ahead of it: preload3d) ---- */
 let view3dModule = null;
+/** will the next demo open in 3D? (the deep link's ?view=, else the viewer's last choice; 3D by default) */
+function wants3d() {
+  const v = new URLSearchParams(location.search).get('view');
+  return v === '3d' || (v !== '2d' && state.view === '3d');
+}
+/** The 3D view's code (three.js and the view's modules, about 50 files) asked for ahead of its first use, when the next demo
+ *  will open in 3D: once the page itself is loaded, while the viewer picks a file or a demo link downloads - instead of
+ *  after the demo's analysis, module level by module level. Only a head start: load3d imports the same modules (from the
+ *  browser's module map by then) and reports what fails. -> the view's module, or null */
+let preloading = null;
+function preload3d() {
+  if (!preloading) {
+    preloading = Promise.all([import('three'), import('three/addons/controls/OrbitControls.js')])
+      .then(() => import('../view3d/view3d.js'))
+      .then(m => { m.warm3d(); return m; })
+      .catch(() => null);
+  }
+  return preloading;
+}
+/** the demo's map is known (the parser worker, a moment into the analysis): the 3D map's files are asked for now, not
+ *  after the analysis (view3d.js prefetch3d) */
+function prefetch3d(map) {
+  if (wants3d()) preload3d().then(m => { if (m) m.prefetch3d(map); }).catch(() => null);
+}
 /** where the import map loads 'three' from (vendor/three, or a CDN if the page was changed to one) */
 function threeSource() {
   try { return JSON.parse(document.querySelector('script[type=importmap]').textContent).imports.three; } catch (err) { return 'three'; }
@@ -466,7 +489,7 @@ function setSection(sec, open) {
   try { localStorage.setItem(DRAWER_KEY + '.' + sec.id.replace('sec-', ''), open ? 'open' : 'closed'); } catch (err) { /* not stored */ }
 }
 
-/* ---- match details overlay (cod4-demo's tabs) ---- */
+/* ---- match details overlay (the tabs of js/c4/ui) ---- */
 function showDetails(open) {
   $('details').hidden = !open;
   $('details-btn').classList.toggle('active', open);
@@ -578,6 +601,10 @@ function init() {
   }
   // a demo link from another site: ?demoUrl=<https URL of a .dm_1>[&name=][&autoplay=1], or the same after # (demoUrl.js;
   // README "Opening a demo from a link") - without it the start is as before
+  // the 3D view's code ahead of its first use (preload3d), once the page's own files are in
+  if (wants3d() && new URLSearchParams(location.search).get('debug') !== 'models') {
+    if (document.readyState === 'complete') preload3d(); else window.addEventListener('load', () => preload3d(), { once: true });
+  }
   const link = demoLinkParams();
   const demoUrl = link ? null : new URLSearchParams(location.search).get('demo');
   if (link) loadFromLink(link);

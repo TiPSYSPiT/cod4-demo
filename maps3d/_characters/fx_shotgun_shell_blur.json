@@ -1,0 +1,99 @@
+{
+ "format": "cod4-demo-character/1",
+ "name": "fx_shotgun_shell_blur",
+ "kind": "fx",
+ "faction": null,
+ "file": "fx_shotgun_shell_blur.bin",
+ "sections": {
+  "position": {
+   "offset": 0,
+   "length": 492
+  },
+  "normal": {
+   "offset": 492,
+   "length": 164
+  },
+  "uv": {
+   "offset": 656,
+   "length": 328
+  },
+  "skinIndex": {
+   "offset": 984,
+   "length": 164
+  },
+  "skinWeight": {
+   "offset": 1148,
+   "length": 164
+  },
+  "index": {
+   "offset": 1312,
+   "length": 204
+  },
+  "color": {
+   "offset": 1516,
+   "length": 164
+  }
+ },
+ "vertexCount": 41,
+ "triangleCount": 34,
+ "bones": [
+  {
+   "name": "shell2",
+   "parent": -1,
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "surfaces": [
+  {
+   "indexStart": 0,
+   "indexCount": 102,
+   "material": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "mc/mtl_fx_shotgun_shell_alpha",
+   "texture": null,
+   "textureAlpha": false,
+   "color": null,
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "depthWrite": false,
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ],
+ "bounds": {
+  "mins": [
+   -0.36,
+   -1.04,
+   -0.37
+  ],
+  "maxs": [
+   0.36,
+   1.0,
+   0.37
+  ]
+ }
+}

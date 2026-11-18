@@ -14,7 +14,8 @@
  * reflections, all after the game's own shaders (gameWorld); Specular Lighting (SPECULAR, the game's r_specular) switches the
  * whole specular part - the probe and the highlights. URL option: ?maps=off. */
 import * as THREE from 'three';
-import { fetchData, fetchBinary, dataUrl } from './data.js';
+import { fetchData, fetchBinary } from './data.js';
+import { heldBack, holdBack, loadTextureNow } from './textures.js';
 
 const GRID_SCALE = 2 / 255;            // light grid bytes -> lighting factor (as the lightmaps: x 2)
 const OFFSET = 0x20000;
@@ -22,7 +23,7 @@ const OFFSET = 0x20000;
 /** The world's sight-blocking collision (tools/export/sight.py -> maps3d/<map>/sight.bin): brushes
  *  and terrain triangles with contents & 0x2001, for the light grid's sight traces
  *  (CM_BoxSightTrace of a point, cm_trace.cpp). Indexed by a uniform grid of 128-unit xy cells. */
-export class SightModel {
+class SightModel {
   static CELL = 128;
 
   static async load(dir, meta) {
@@ -355,7 +356,13 @@ export const PROBES = { atlas: { value: null }, count: { value: 1 }, on: { value
  *  technique set's name loses its s0..s4 token) - their pixel shaders (e.g. lm_hsm_sun_r0c0n0 against
  *  lm_hsm_sun_r0c0n0s0, lp_hsm_sun_r0c0d0n0 against ..._s0) sample neither the specular map nor the reflection probe
  *  and add no sun / light highlight: colour x light only. A uniform: switched at once, no shader compiled again */
-export const SPECULAR = { on: { value: 0 } };
+const SPECULAR = { on: { value: 0 } };
+/** Specular Lighting on / off: the uniform, and the specular maps' images - not loaded while it is off (materialShading;
+ *  textures.js), loaded when it is switched on (their materials show them as they arrive) */
+export function setSpecular(on) {
+  SPECULAR.on.value = on ? 1 : 0;
+  holdBack(!on);
+}
 
 /** The map's reflection probes (tools/export/export_maps.py -> maps3d/<map>/probes.webp): per probe
  *  one row of its six 64 x 64 cube faces in the game's order (+X, -X, +Y, -Y, +Z, -Z), read with the
@@ -368,11 +375,8 @@ export class ProbeSet {
     let tex = null, cells = null;
     const cellsReady = meta.cells ? fetchBinary(dir + meta.cells.file).catch(err => { console.warn('probe cells not loaded:', err.message); return null; }) : null;
     if (texture) {
-      // (tried again on a dropped connection, as the other textures: mapLoader.js loadTexture)
-      for (let k = 0; ; k++) {
-        try { tex = await new THREE.TextureLoader().loadAsync(dataUrl(dir + meta.file)); break; }
-        catch (err) { if (k >= 3) throw err; await new Promise(r => setTimeout(r, [400, 1200, 2400][k])); }
-      }
+      // (decoded off the main thread and tried again on a dropped connection, as the other textures: textures.js)
+      tex = await loadTextureNow(dir + meta.file, { flipY: false });
       tex.flipY = false;
       tex.colorSpace = THREE.NoColorSpace;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -435,8 +439,8 @@ export class ProbeSet {
 /** the map's primary lights for the shaders (setLights): a float texture with a row of 4 texels per
  *  light (position, 1 / radius; colour, type; spot direction, spot scale; spot bias, exponent), the
  *  falloff ramps (a row of 32 per light), the sun's index; at most LG_MAX_LIGHTS (mp_carentan: 50) */
-export const LG_MAX_LIGHTS = 255;
-export const LIGHTS = {
+const LG_MAX_LIGHTS = 255;
+const LIGHTS = {
   data: { value: null }, falloff: { value: null }, count: { value: 1 }, sunIndex: { value: 1 },
 };
 /** world.json "lights" -> LIGHTS (R_SetLightProperties: lightPosition.w = 1 / radius, lightDiffuse =
@@ -480,29 +484,33 @@ export const DLIGHTS = {
   count: { value: 0 },
   ramp: { value: new Float32Array(32).map((_, i) => 1 - i / 31) },                       // falloff_linear
 };
+/* The shaders take the lights and the lamps' shadow matrices (SPOT) as single uniforms, not as GLSL arrays: three.js uploads
+ * an array uniform with every material it draws (about 300 a frame, each array), a single one only when its value differs
+ * from what the program holds - for these, once a frame at most. The same values, a light or a lamp per uniform. (The ramp
+ * stays an array: with it as the elements of two matrices as well, the compiled shaders gave one pixel in a million another
+ * last bit in a lamp-lit view - the pictures have to stay as they are.) */
+const DL_POS = DLIGHTS.pos.value.map(value => ({ value })), DL_COLOR = DLIGHTS.color.value.map(value => ({ value }));
+const DL_EACH = line => Array.from({ length: DL_MAX }, (_, i) => line(i)).join('\n');
 const DLIGHT_GLSL = `
-#define DL_MAX ${DL_MAX}
-uniform vec4 uDlPos[DL_MAX];
-uniform vec3 uDlColor[DL_MAX];
+${DL_EACH(i => `uniform vec4 uDlPos${i};\nuniform vec3 uDlColor${i};`)}
 uniform int uDlCount;
 uniform float uDlRamp[32];
+vec3 lgDlight(vec4 pos, vec3 color, vec3 P, vec3 N) {
+  vec3 D = pos.xyz - P;
+  float dist = length(D);
+  float t = clamp(dist * pos.w, 0.0, 1.0) * 31.0;
+  int k = int(floor(t));
+  float fall = mix(uDlRamp[k], uDlRamp[min(k + 1, 31)], t - float(k));
+  return color * fall * clamp(dot(N, D / max(dist, 0.001)), 0.0, 1.0);
+}
 vec3 lgDynamic(vec3 P, vec3 N) {
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < DL_MAX; i++) {
-    if (i >= uDlCount) break;
-    vec3 D = uDlPos[i].xyz - P;
-    float dist = length(D);
-    float t = clamp(dist * uDlPos[i].w, 0.0, 1.0) * 31.0;
-    int k = int(floor(t));
-    float fall = mix(uDlRamp[k], uDlRamp[min(k + 1, 31)], t - float(k));
-    sum += uDlColor[i] * fall * clamp(dot(N, D / max(dist, 0.001)), 0.0, 1.0);
-  }
+${DL_EACH(i => `  if (uDlCount > ${i}) sum += lgDlight(uDlPos${i}, uDlColor${i}, P, N);`)}
   return sum;
 }
 `;
 function lightUniforms(shader) {
-  shader.uniforms.uDlPos = DLIGHTS.pos;
-  shader.uniforms.uDlColor = DLIGHTS.color;
+  for (let i = 0; i < DL_MAX; i++) { shader.uniforms['uDlPos' + i] = DL_POS[i]; shader.uniforms['uDlColor' + i] = DL_COLOR[i]; }
   shader.uniforms.uDlCount = DLIGHTS.count;
   shader.uniforms.uDlRamp = DLIGHTS.ramp;
   shader.uniforms.uLgLightData = LIGHTS.data;
@@ -513,11 +521,29 @@ function lightUniforms(shader) {
   shader.uniforms.uLgSunDir = SUN.dir;
 }
 
+/** The textures every lit material reads and a frame does not change - the shadow maps, the lights' table and ramps, the
+ *  probes' atlas - declared before every other sampler, in this order, at the start of the vertex and of the fragment
+ *  shader (first in what gameWorld and gridLit add at <common>). three.js gives a program's samplers their texture units in
+ *  the order of the program's uniforms - the vertex shader's declarations first, then the fragment shader's own - so each of
+ *  these has the same unit in every program and stays bound from one material to the next. Declared where they are used
+ *  (after a material's lightmaps and maps, the models' light grid block and bone texture), their units differed from
+ *  program to program and each was bound again with about every third material: 660 of a frame's 1300 texture binds.
+ *  The probes' atlas last: only materials with a specular map read it. (LIGHTS_GLSL, SURFACE_GLSL and SHADOW_GLSL below
+ *  read these samplers and do not declare them.) */
+const FRAME_SAMPLERS = `
+uniform sampler2D uShadowMap;
+uniform sampler2D uShadowDynMap;
+uniform sampler2D uShadowFarMap;
+uniform sampler2D uShadowFarDynMap;
+uniform sampler2D uSpotMap;
+uniform sampler2D uSpotDynMap;
+uniform highp sampler2D uLgLightData;
+uniform sampler2D uLgFalloff;
+uniform sampler2D uProbeAtlas;`;
+
 /** GLSL shared by the world and the models, after the game's own shaders (lm_*.hlsl / lp_*.hlsl in the
  *  fast files, read with tools/export/d3dshader.py; docs/findings.md) */
 const LIGHTS_GLSL = `
-uniform highp sampler2D uLgLightData;
-uniform sampler2D uLgFalloff;
 uniform float uLgLightCount;
 uniform float uLgSunIndex;
 uniform vec3 uLgSunColor;
@@ -549,8 +575,7 @@ float lgPrimary(float k, vec3 P, out vec3 L, out vec3 C) {
 }
 ${DLIGHT_GLSL}`;
 
-export const SURFACE_GLSL = `
-uniform sampler2D uProbeAtlas;
+const SURFACE_GLSL = `
 uniform float uProbeCount;
 uniform float uProbeOn;
 uniform float uSpecOn;
@@ -602,12 +627,21 @@ vec3 lgSpecular(vec3 N, vec3 V, vec4 spec, vec4 env, float probe, vec3 L, vec3 C
 
 /** material maps of a material entry (world.json group, props.json / character materials):
  *  {normalMap, specularMap, detailMap: THREE.Texture or null, env: [min, max, exponent, sun
- *  intensity], detailScale} or null */
+ *  intensity], detailScale} or null. The specular map's image waits for Specular Lighting (setSpecular): off, lgSpecular
+ *  returns before it uses the map's value - the picture is the same without the image */
 const NO_MAPS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('maps') === 'off';
+/** a normal map's texture with two channels on the GPU (RG8): the file holds x in red and y in green - its blue is
+ *  constant, it has no alpha - and the shaders read only .rg (lgDecode2). Half the memory of the four channels an image
+ *  gets by default, the same two values; the normal maps are a map's second largest group of textures. (Set before the
+ *  texture's first upload: its file is asked for here, and a normal map's file is nothing else's.) */
+function twoChannels(t) {
+  if (t) t.format = THREE.RGFormat;
+  return t;
+}
 export function materialShading(entry, texture) {
   if (NO_MAPS || !entry || (!entry.normalMap && !entry.specularMap && !entry.detailMap)) return null;   // ?maps=off: comparison
-  return { normalMap: entry.normalMap ? texture(entry.normalMap) : null,
-           specularMap: entry.specularMap ? texture(entry.specularMap) : null,
+  return { normalMap: entry.normalMap ? twoChannels(texture(entry.normalMap)) : null,
+           specularMap: entry.specularMap ? heldBack(() => texture(entry.specularMap)) : null,
            detailMap: entry.detailMap ? texture(entry.detailMap) : null,
            detailScale: entry.detailScale || [1, 1, 0, 0],
            env: entry.envMapParms || [0.2, 0.5, 5, 2] };            // without constants: the r_envMap* defaults
@@ -650,6 +684,7 @@ export function gameWorld(material, lm, shading, alpha = null) {
     SHADOW_HOOK.vertexUniforms(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
+${FRAME_SAMPLERS}
 attribute vec4 color;
 attribute float probe;
 attribute float light;
@@ -673,6 +708,7 @@ vLgProbe = probe;
 vLgLight = light;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+${FRAME_SAMPLERS}
 uniform sampler2D uLmSecondary;
 uniform sampler2D uLmPrimary;
 uniform sampler2D uLgSpecMap;
@@ -760,18 +796,16 @@ export const SPOT = { map: { value: null }, dynMap: { value: null },
  *  lit when the stored depth is not in front, averaged. Sun: the near partition, fading into the far
  *  one towards its edge, the far one into the fallback (the baked / light grid visibility). Lamps:
  *  lrp(fade, shadow map, fallback). All lookups with textureLod (no implicit derivatives in branches). */
+const SPOT_MATRIX = SPOT.matrices.value.map(value => ({ value }));           // (a uniform each: see DLIGHTS)
 const SHADOW_GLSL = `
-uniform sampler2D uShadowMap;
-uniform sampler2D uShadowDynMap;
 uniform mat4 uShadowMatrix;
-uniform sampler2D uShadowFarMap;
-uniform sampler2D uShadowFarDynMap;
 uniform mat4 uShadowFarMatrix;
 uniform vec4 uShadowParams;
 uniform vec4 uShadowFarParams;
-uniform sampler2D uSpotMap;
-uniform sampler2D uSpotDynMap;
-uniform mat4 uSpotMatrix[4];
+uniform mat4 uSpotMatrix0;
+uniform mat4 uSpotMatrix1;
+uniform mat4 uSpotMatrix2;
+uniform mat4 uSpotMatrix3;
 uniform vec4 uSpotLights;
 uniform vec4 uSpotFades;
 uniform vec2 uSpotTexel;
@@ -802,7 +836,7 @@ float lgSunShadow(vec3 wp, float fallback) {
 float lgSpotShadow(float k, vec3 wp, float fallback) {
   for (int i = 0; i < 4; i++) {
     if (abs(uSpotLights[i] - k) < 0.5 && k > 0.5) {
-      vec4 c = uSpotMatrix[i] * vec4(wp, 1.0);
+      vec4 c = (i == 0 ? uSpotMatrix0 : i == 1 ? uSpotMatrix1 : i == 2 ? uSpotMatrix2 : uSpotMatrix3) * vec4(wp, 1.0);
       if (c.w <= 0.0) return fallback;
       vec3 p = c.xyz / c.w;
       float x0 = float(i) * 0.25;
@@ -814,7 +848,7 @@ float lgSpotShadow(float k, vec3 wp, float fallback) {
   return fallback;
 }
 `;
-export const SHADOW_HOOK = {
+const SHADOW_HOOK = {
   vertexUniforms(shader) {
     shader.uniforms.uShadowMap = SHADOW.map;
     shader.uniforms.uShadowDynMap = SHADOW.dynMap;
@@ -826,7 +860,7 @@ export const SHADOW_HOOK = {
     shader.uniforms.uShadowFarParams = SHADOW.farParams;
     shader.uniforms.uSpotMap = SPOT.map;
     shader.uniforms.uSpotDynMap = SPOT.dynMap;
-    shader.uniforms.uSpotMatrix = SPOT.matrices;
+    for (let i = 0; i < 4; i++) shader.uniforms['uSpotMatrix' + i] = SPOT_MATRIX[i];
     shader.uniforms.uSpotLights = SPOT.lights;
     shader.uniforms.uSpotFades = SPOT.fades;
     shader.uniforms.uSpotTexel = SPOT.texel;
@@ -964,6 +998,7 @@ vec4 lgGrid(vec3 origin, vec3 N) {
 }`;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
+${FRAME_SAMPLERS}
 ${gridGLSL}
 ${LIGHTS_GLSL}
 #ifdef LG_OBJECT
@@ -1028,6 +1063,7 @@ varying vec2 vLgDUv;
   }
 #endif`)
       .replace('#include <common>', `#include <common>
+${FRAME_SAMPLERS}
 ${gridGLSL}
 #ifdef LG_OBJECT
 uniform float uLgFade;

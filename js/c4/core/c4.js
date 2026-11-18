@@ -1,15 +1,18 @@
 /* CoD4 Demo Viewer - namespace and module registry.
  *
- * The viewer has to run from a double-clicked index.html (file://) as well as
- * from a local web server. Browsers block ES modules, fetch() and worker
- * scripts on file://, so the code is organised as classic scripts:
+ * The code under js/c4 (parser, analysis, the tables and the 2D map's pieces)
+ * comes from the 2D demo viewer this project started from. That viewer was
+ * written to run from a double-clicked index.html (file://) as well, where
+ * browsers block ES modules, fetch() and worker scripts, so its code is
+ * organised as classic scripts:
  *
  *   C4.define(name, fn)   registers a module; fn(C4) installs its API on C4.
  *
- * Every DOM-free module (parser, common, analysis) is registered this way. The
- * parser worker is then built from a Blob that contains the source text of
- * exactly these module functions (Function.prototype.toString), so no worker
- * file has to be loaded - which is what makes workers possible on file://.
+ * This viewer needs a web server (its app and its views are ES modules), and
+ * keeps the registry: every DOM-free module (parser, common, analysis) is
+ * registered this way, and the parser worker is built from a Blob that
+ * contains the source text of exactly these module functions
+ * (Function.prototype.toString), so no worker file has to be loaded.
  */
 (function (root) {
   'use strict';

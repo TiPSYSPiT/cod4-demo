@@ -142,15 +142,15 @@ export class GameHud {
   /** draw the HUD of client cl at t into the 2D context g (w x h device pixels: the safe area); view: {yaw, pitch}
    *  (null: the player is dead - nothing); full: the whole view {x, y, w, h} in the same coordinates (default the
    *  safe area) - the hit marker is centred on it */
-  draw(g, w, h, t, cl, view, weaponName, full = null) {
+  draw(g, w, h, t, cl, view, full = null) {
     if (!this.enabled || cl == null) return;
     if (this.debug) this.drawn = [];
-    const M = this.M, s = h / 480, R = x => w - (640 - x) * s;
-    const row = this.hudRow(cl, t), H = M.d.psHud;
+    const s = h / 480, R = x => w - (640 - x) * s;
+    const row = this.hudRow(cl, t);
     g.save();
     // (dead: the scripts' elements stay - "You will spawn next round", the timers)
     const Fv = full || { x: 0, y: 0, w, h };
-    this.drawMessages(g, w, h, s, Fv, t, cl);
+    this.drawMessages(g, s, Fv, t, cl);
     if (!view) { if (row >= 0) this.drawElems(g, w, h, s, Fv, t, row); g.restore(); return; }
     this.drawCompass(g, w, h, t, cl, view);
     if (row >= 0) {
@@ -371,7 +371,7 @@ export class GameHud {
   }
 
   /** the bold game messages and the first person's "You killed" line */
-  drawMessages(g, w, h, s, F, t, cl) {
+  drawMessages(g, s, F, t, cl) {
     const T = this.txt;
     if (!T) return;
     const B = this.bold.W, charHeight = Math.round(B.textScale * 48), scale = charHeight / 48, real = B.textScale * s;
@@ -400,7 +400,7 @@ export class GameHud {
     while (k > 0 && !H.hint[k] && H.client[k - 1] === H.client[row] && t - H.t[k] < HINT_FADE_MS + 60) k--;
     if (H.hint[k]) {
       const a = k === row ? 1 : Math.max(0, 1 - (t - H.t[k + 1]) / HINT_FADE_MS), hint = H.hint[k], hs = H.hintString[k];
-      let text = '', icon = null, ratio = 1;
+      let text = '', icon = null;
       const useString = hs >= 0 ? this.csAt(C4.constants.CS.HINT_STRINGS + hs, t) : '';
       if (hint >= HINT_WEAPON) {
         const name = this.M.weaponName(hint - HINT_WEAPON + 1, t), ic = name ? C4.weapons.weaponIcon(name) : null, P = name ? this.params(name) : null;

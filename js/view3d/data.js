@@ -8,14 +8,16 @@
  *    status, type, size and SHA-256 to the console.
  *  - Binaries are read as a stream into chunks: Content-Length is the size on the wire, and GitHub
  *    Pages gzips (Content-Encoding) - a buffer sized from it cut world.bin short ("Invalid typed array
- *    length"). The progress uses the expected size from the manifest or the caller. */
+ *    length"). The progress uses the expected size from the manifest or the caller.
+ *  - The maps' binaries are stored gzipped (world.bin.gz ...) and unpacked here (fetchBinary): the JSON headers and the
+ *    callers keep the plain names. */
 
 import { fetchRetry } from '../app/retry.js';
 
 const BASE = 'maps3d/';
 let manifest = null, manifestLoading = null;
 
-export class DataError extends Error {}
+class DataError extends Error {}
 
 /** maps3d/manifest.json, once (revalidated: no-cache) -> manifest or null */
 export function loadDataManifest() {
@@ -37,6 +39,13 @@ function entryOf(url) {
 export function dataUrl(url) {
   const e = entryOf(url);
   return e ? url + (url.includes('?') ? '&' : '?') + 'v=' + e[1] : url;
+}
+
+/** does the manifest list this maps3d file? For a file that only newer exports have: it is asked for when it is listed,
+ *  so a map exported before it existed gives no failed request (false also without a manifest: not known, not asked) */
+export async function dataListed(url) {
+  await loadDataManifest();
+  return !!entryOf(url);
 }
 
 const name = url => url.split('?')[0];
@@ -70,15 +79,19 @@ async function fail(url, r, bytes, message) {
 export async function fetchData(url, opts) {
   await loadDataManifest();
   let r;
-  for (let k = 0; ; k++) {
-    try { r = await fetch(dataUrl(url), opts); break; }
-    catch (err) {
-      if (k >= 3 || (opts && opts.signal && opts.signal.aborted)) return fail(url, null, null, name(url) + ': ' + err.message);
-      await new Promise(res => setTimeout(res, [300, 900, 2000][k]));
-    }
-  }
+  try { r = await fetchRetry(dataUrl(url), opts, { delays: [300, 900, 2000], quiet: true }); }
+  catch (err) { return fail(url, null, null, name(url) + ': ' + err.message); }
   if (!r.ok) return fail(url, r, null, name(url) + ': HTTP ' + r.status + (r.status === 404 ? ' (not found - not deployed?)' : ''));
   return r;
+}
+
+/** fetch a maps3d file by its versioned URL -> Response, unchecked (also a non-ok one: the caller decides, and reports
+ *  what is missing itself - the character models, the animations, the sounds): a network error is tried again twice,
+ *  0.3 / 0.6 s later (a dropped connection under many parallel loads); retryHttp: so is a failed HTTP status other than
+ *  404 (a local server under load; a missing file is not asked for again) */
+export async function fetchVersioned(url, retryHttp = false) {
+  await loadDataManifest();
+  return fetchRetry(dataUrl(url), undefined, { delays: [300, 600], http: retryHttp, quiet: true });
 }
 
 /** a JSON file -> object (an HTML page or an LFS pointer named as such) */
@@ -91,12 +104,40 @@ export async function fetchJSON(url, opts) {
   catch (err) { return fail(url, r, bytes, name(url) + ': not valid JSON (' + bytes.byteLength + ' bytes: ' + err.message + ')'); }
 }
 
-/** a binary file -> ArrayBuffer, its length checked against `expected` (the caller's, from a header)
- *  or the manifest's size; onProgress(0..1) while it streams */
+/* The maps' binaries are stored gzipped (<file>.gz, tools/export/datafile.py: a third of the space on the site; GitHub
+ * Pages compressed them on the way anyway, so the download is the same). Their JSON headers name the plain file; the
+ * manifest lists the .gz. */
+const PACKED = '.gz';
+/** the URL a binary is fetched from: its .gz when the manifest lists that and not the plain file; without a manifest the
+ *  .gz as well (what the export writes; fetchBinary falls back to the plain file) */
+function storedUrl(url) {
+  if (!url.startsWith(BASE)) return url;
+  if (!manifest) return url + PACKED;
+  const key = url.slice(BASE.length).split('?')[0];
+  return !manifest.files[key] && manifest.files[key + PACKED] ? url + PACKED : url;
+}
+/** gzip data -> the unpacked bytes (the browser's own inflate, off the main thread) */
+async function gunzip(bytes) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot unpack gzip data (no DecompressionStream)');
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** a binary file -> ArrayBuffer. Its length as stored is checked against the manifest's size, the data's length (after
+ *  unpacking a .gz) against `expected` (the caller's, from a header); onProgress(0..1) while it streams */
 export async function fetchBinary(url, { expected = 0, onProgress = null } = {}) {
-  const r = await fetchData(url);
-  const e = entryOf(url);
-  const want = expected || (e && !isText(url) ? e[0] : 0);
+  await loadDataManifest();
+  let src = storedUrl(url), r;
+  try { r = await fetchData(src); }
+  catch (err) {
+    // (no manifest and no .gz: the plain file of an older export)
+    if (manifest || src === url || !/HTTP 404/.test(err.message)) throw err;
+    src = url;
+    r = await fetchData(src);
+  }
+  const packed = src !== url;
+  const e = entryOf(src);
+  const want = e && !isText(src) ? e[0] : packed ? 0 : expected;
   let bytes;
   if (r.body && onProgress) {
     const reader = r.body.getReader(), parts = [];
@@ -113,11 +154,19 @@ export async function fetchBinary(url, { expected = 0, onProgress = null } = {})
     for (const p of parts) { bytes.set(p, o); o += p.length; }
   } else bytes = new Uint8Array(await r.arrayBuffer());
   const what = sniff(bytes);
-  if (what && (!want || bytes.byteLength !== want)) return fail(url, r, bytes, name(url) + ': received ' + what + ' (' + bytes.byteLength + ' bytes) instead of the data');
-  if (want && bytes.byteLength !== want) {
-    return fail(url, r, bytes, name(url) + ': expected ' + want.toLocaleString('en') + ' bytes, received ' + bytes.byteLength.toLocaleString('en') +
-      (bytes.byteLength < want ? ' (cut short or an old version)' : ' (another version)'));
+  if (what && (!want || bytes.byteLength !== want)) return fail(src, r, bytes, name(src) + ': received ' + what + ' (' + bytes.byteLength + ' bytes) instead of the data');
+  const wrong = (n, size) => name(src) + ': expected ' + size.toLocaleString('en') + ' bytes, received ' + n.toLocaleString('en') +
+    (n < size ? ' (cut short or an old version)' : ' (another version)');
+  // (the gzip header 1f 8b: a server that unpacked the .gz on the way - Content-Encoding - sends the data itself, which
+  // is checked against `expected` alone)
+  const gz = packed && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (want && bytes.byteLength !== want && (gz || !packed)) return fail(src, r, bytes, wrong(bytes.byteLength, want));
+  if (gz) {
+    const stored = bytes;
+    try { bytes = await gunzip(stored); }
+    catch (err) { return fail(src, r, stored, name(src) + ': does not unpack (' + err.message + ')'); }
   }
+  if (expected && bytes.byteLength !== expected) return fail(src, r, bytes, wrong(bytes.byteLength, expected) + (packed ? ' after unpacking' : ''));
   return bytes.buffer;
 }
 

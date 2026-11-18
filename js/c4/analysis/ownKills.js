@@ -1,4 +1,5 @@
-/* Own-kill metrics - DemoData.ownKills, shown in the POV tab and in the JSON export. DOM-free.
+/* Own-kill metrics - DemoData.ownKills, part of the JSON export (the 2D viewer this analysis comes from shows them in
+ * a POV tab; this viewer has none). DOM-free.
  *
  * Only the POV and the team mates: "the POV team" is the team key (A / B) of the POV - the side swap at
  * halftime does not change it (teams.js membership); a player who changes teams counts only for the
@@ -16,7 +17,7 @@
  * silent (≈), % silent & unseen (≈, optional), median distance; ALL = the players shown (the team),
  * ratio player / ALL. "Data coverage" = evaluated / all kills of the player.
  *
- * Accuracy (measured on 60 demos, docs/ANALYSIS.md 3.10):
+ * Accuracy (measured on 60 demos; the 2D viewer's ANALYSIS.md 3.10):
  *   angles  16 bit (0.0055°) on the wire, stored at 0.1° - negligible against 3°. POV and every
  *           followed player: player state angles / position; others: entity angles. Values between
  *           two samples are interpolated (position linear, angles over the shortest way); kill times
@@ -30,13 +31,11 @@
  *           of a sample. The source is stored per kill. All shot times lie on the snapshot grid (50 ms).
  *   silent  no transmitted sound event of the victim in the 2 s before - ≈ ("not transmitted", not
  *           "not heard"); only victims covered for the whole 2 s.
- *   unseen  (optional) no living team mate of the killer saw the victim in the 2 s before: the victim
- *           was in no view cone (±40° / ±35°) with a free sight line. analyze() decides with the cone
- *           alone (no walls) and returns the candidate sight lines (team mate's eye -> victim's feet /
- *           chest / head at every sample inside the cone) as `sightJob`; applySight() then tests them
- *           against the map geometry (C4.sight, geometry/<map>/sight.js) on the main thread. ≈ either
- *           way: static models (trees, cars, crates) and smoke are not in the geometry, glass and
- *           brush entities (doors) do not block.
+ *   unseen  (optional) no living team mate of the killer had the victim in a view cone (±40° / ±35°) in
+ *           the 2 s before. The cone alone decides: walls are not tested (the 2D viewer tests the sight
+ *           lines against a map geometry of its own, which this viewer does not have - DemoData.ownKills
+ *           .sight says so), so ≈: a team mate looking at the wall the victim stands behind counts as
+ *           having seen him.
  * All times: ms since the first snapshot. */
 C4.define('ownKills', function (C4) {
   'use strict';
@@ -54,6 +53,8 @@ C4.define('ownKills', function (C4) {
     reliableMinKills: 15,       // fewer evaluated kills: values shown grey (little meaning)
     highlight: [0.7, 1.3],      // ratio player / ALL marked outside this range
     coneHalfDeg: 40, coneVertHalfDeg: 35,   // optional "unseen": view cone of a team mate
+    // (the next two belong to the 2D viewer's sight test through the map geometry, which this viewer does not
+    // run: nothing reads them here - they stay because the rules are part of the JSON export)
     sightSkip: 1 | 2,           // "unseen" with geometry: glass (1) and brush entities (2, doors) do not block
     sightCutUnits: 4,           // sight line shortened at both ends (eye / target touching a wall)
     eye: { stand: 60, crouch: 40, prone: 11 },           // view height by stance (no player state)
@@ -188,15 +189,14 @@ C4.define('ownKills', function (C4) {
       return best;
     }
     /** optional "unseen": the living team mates of the killer in the 2 s before. Returns the verdict of
-     *  the view cone alone ({unseen: true / false / null}) and the candidate sight lines (every sample
-     *  with the victim inside a cone): 12 floats each - eye, victim's feet, chest, head */
+     *  the view cone: false = the victim was inside a team mate's cone at one of his samples, true = in none,
+     *  null = not known (a team mate without samples, and none who saw the victim) */
     function unseenBy(k) {
       const t = k.t, a = t - RULES.silentWindowMs, side = sideAt(k.attacker, t);
-      if (side !== 1 && side !== 2) return { unseen: null, unknown: true, segs: [] };
+      if (side !== 1 && side !== 2) return null;
       const roundStart = k.round >= 0 && rounds[k.round] ? rounds[k.round].segStart : a;
       const V = positions[k.victim];
       let unknown = false;
-      const segs = [];
       for (const p of players) {
         const cl = p.client;
         if (cl === k.attacker || cl === k.victim || sideAt(cl, t) !== side) continue;
@@ -209,17 +209,15 @@ C4.define('ownKills', function (C4) {
           const ts = stateAt(T, T.t[i], psEye.get(cl)), vs = stateAt(V, T.t[i], null);
           if (!ts || !vs) continue;
           const [h0, h1] = RULES.target[vs.stance];
-          if (!inCone(ts, vs.x, vs.y, vs.z + (h0 + h1) / 2)) continue;
-          const ez = ts.z + (ts.eye != null ? ts.eye : RULES.eye[ts.stance]);
-          segs.push(ts.x, ts.y, ez, vs.x, vs.y, vs.z + 8, vs.x, vs.y, vs.z + h0, vs.x, vs.y, vs.z + h1);
+          // seen as soon as the victim was in a cone (a known "seen" wins over an unknown team mate)
+          if (inCone(ts, vs.x, vs.y, vs.z + (h0 + h1) / 2)) return false;
         }
       }
-      // cone alone: seen as soon as the victim was in a cone (a known "seen" wins over an unknown team mate)
-      return { unseen: segs.length ? false : unknown ? null : true, unknown, segs };
+      return unknown ? null : true;
     }
 
     const counted = kills.filter(k => k.phase === 'live' && !k.suicide && !k.world && !k.entityAttacker && !k.teamkill && k.attacker < 64);
-    const perKill = [], job = [];
+    const perKill = [];
     for (const k of counted) {
       const t = k.t;
       const rec = { kill: k.index, t, killer: k.attacker, victim: k.victim, team: teamAt(k.attacker, t), excluded: null, evaluated: false, own: false,
@@ -251,9 +249,7 @@ C4.define('ownKills', function (C4) {
       }
       if (rec.silent === false) rec.silentUnseen = false;
       else if (rec.silent === true) {
-        const u = unseenBy(k);
-        rec.unseen = u.unseen; rec.silentUnseen = u.unseen;
-        if (u.segs.length) job.push({ kill: k.index, unknown: u.unknown, segs: new Float32Array(u.segs) });
+        rec.unseen = rec.silentUnseen = unseenBy(k);
       }
     }
 
@@ -263,9 +259,8 @@ C4.define('ownKills', function (C4) {
     const teams = {};
     for (const key of povTeam ? [povTeam] : ['A', 'B']) teams[key] = teamResult(key, perKill.filter(r => r.team === key), players, pov);
     return { rules: RULES, reasons: REASONS, povTeam, teams,
-      // how "unseen" was decided; applySight() replaces it when the map geometry is available
-      sight: { method: 'cone', map: null, reason: 'map geometry not applied' },
-      sightJob: { kills: job } };
+      // how "unseen" was decided (main.js adds the map and the reason: no sight test in this viewer)
+      sight: { method: 'cone', map: null, reason: 'map geometry not applied' } };
   }
 
   /** summary of one team: ALL, one row per killer (POV first), shot sources, the kill list */
@@ -291,57 +286,5 @@ C4.define('ownKills', function (C4) {
     return { team: key, all, players: rows, shotSources: sources, kills: list };
   }
 
-  /**
-   * "Unseen" with walls: test the candidate sight lines of analyze() against the map geometry and
-   * rebuild the summaries. ok = DemoData.ownKills (changed in place), job = its sightJob, bvh =
-   * C4.sight.read(...) or null (then only ok.sight says why), players = DemoData.players.
-   * A kill is "seen" as soon as one line (eye -> feet / chest / head) of one candidate is free.
-   */
-  function applySight(ok, job, bvh, players, map, reason) {
-    if (!bvh || !job) {
-      ok.sight = { method: 'cone', map: map || null, reason: reason || 'no map geometry' };
-      return ok;
-    }
-    const t0 = Date.now(), cut = RULES.sightCutUnits, skip = RULES.sightSkip;
-    const byKill = new Map(job.kills.map(j => [j.kill, j]));
-    const a = [0, 0, 0], b = [0, 0, 0];
-    let lines = 0, tested = 0, changed = 0;
-    /** is one of the three lines of candidate c free? */
-    const free = (s, c) => {
-      const ex = s[c], ey = s[c + 1], ez = s[c + 2];
-      for (let p = 3; p < 12; p += 3) {
-        const dx = s[c + p] - ex, dy = s[c + p + 1] - ey, dz = s[c + p + 2] - ez, len = Math.hypot(dx, dy, dz);
-        if (len <= 2 * cut) return true;                               // touching: nothing can be in between
-        const f = cut / len;
-        a[0] = ex + dx * f; a[1] = ey + dy * f; a[2] = ez + dz * f;
-        b[0] = ex + dx * (1 - f); b[1] = ey + dy * (1 - f); b[2] = ez + dz * (1 - f);
-        lines++;
-        if (!C4.sight.blocked(bvh, a, b, skip)) return true;
-      }
-      return false;
-    };
-    for (const T of Object.values(ok.teams)) {
-      for (const r of T.kills) {
-        if (r.silent !== true) continue;
-        const j = byKill.get(r.kill);
-        let unseen;
-        if (!j) unseen = r.unseen;                                     // no cone contact: unseen / unknown as before
-        else {
-          tested++;
-          let seen = false;
-          for (let c = 0; c < j.segs.length && !seen; c += 12) seen = free(j.segs, c);
-          unseen = seen ? false : j.unknown ? null : true;
-        }
-        if (unseen !== r.unseen) changed++;
-        r.unseen = unseen; r.silentUnseen = unseen;
-      }
-    }
-    const pov = (players.find(p => p.isPov) || {}).client;
-    for (const [key, T] of Object.entries(ok.teams)) ok.teams[key] = teamResult(key, T.kills, players, pov);
-    ok.sight = { method: 'geometry', map, killsTested: tested, sightLines: lines, changedFromCone: changed, ms: Date.now() - t0,
-      geometry: { triangles: bvh.triangles, nodes: bvh.nodes, bytes: bvh.bytes } };
-    return ok;
-  }
-
-  C4.ownKills = { analyze, applySight, RULES, REASONS, isAimKill };
+  C4.ownKills = { analyze, RULES, REASONS, isAimKill };
 });

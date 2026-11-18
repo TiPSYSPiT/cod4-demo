@@ -1,0 +1,2030 @@
+{
+ "format": "cod4-demo-props/2",
+ "kind": "dynents",
+ "file": "dynents.bin",
+ "stride": 14,
+ "sections": {
+  "instances": {
+   "offset": 0,
+   "length": 28896
+  },
+  "position": {
+   "offset": 28896,
+   "length": 128184
+  },
+  "normal": {
+   "offset": 157080,
+   "length": 42728
+  },
+  "uv": {
+   "offset": 199808,
+   "length": 85456
+  },
+  "index": {
+   "offset": 285264,
+   "length": 52152
+  },
+  "type": {
+   "offset": 337416,
+   "length": 516
+  },
+  "color": {
+   "offset": 337932,
+   "length": 42728
+  }
+ },
+ "fields": "instances: model index, origin xyz, axis rows (forward xyz, left xyz, up xyz), scale; type: DynEntityDef.type per instance (1 clutter, 2 destruct)",
+ "instanceCount": 516,
+ "materials": [
+  {
+   "name": "mc/me_cinderblock_wall2",
+   "texture": "_textures/me_cinderblock_wall02_col.webp",
+   "textureAlpha": false,
+   "color": "#928c80",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/me_cinderblock_wall02_nml.normal.webp",
+   "specularMap": "_textures/me_cinderblock_wall02_spc-rg_2e3b23af.specular.webp",
+   "envMapParms": [
+    0.8,
+    4.8,
+    2.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_plasticbottles",
+   "texture": "_textures/plastic_bottles_col.webp",
+   "textureAlpha": false,
+   "color": "#716750",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/plastic_bottles_nml.normal.webp",
+   "specularMap": "_textures/plastic_bottles_spc-rgb_plas_dfda3ded.specular.webp",
+   "envMapParms": [
+    0.4,
+    12.0,
+    0.9,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_milk_carton",
+   "texture": "_textures/milk_carton_col.webp",
+   "textureAlpha": false,
+   "color": "#8c8c8c",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": true,
+   "depthWrite": true,
+   "specularMap": "_textures/milk_carton_spc-rgb_milk_car_33deef45.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_soup_can",
+   "texture": "_textures/soup_can_col.webp",
+   "textureAlpha": false,
+   "color": "#696356",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/soup_can_nml.normal.webp",
+   "specularMap": "_textures/soup_can_spc-rgbl-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_dining_plates",
+   "texture": "_textures/dining_plates_col.webp",
+   "textureAlpha": false,
+   "color": "#7d817a",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/dining_plates_normal.normal.webp",
+   "specularMap": "_textures/dining_plates_spec-rgb__white-l-11.specular.webp",
+   "envMapParms": [
+    0.4,
+    4.0,
+    5.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_copperpan_metalpots",
+   "texture": "_textures/copperpan_metalpots_col.webp",
+   "textureAlpha": false,
+   "color": "#7c6c5d",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/copperpan_metalpots_norm.normal.webp",
+   "specularMap": "_textures/copperpan_metalpots_spec-rgb_aedebf0f.specular.webp",
+   "detailScale": [
+    16.0,
+    16.0,
+    0.0,
+    0.0
+   ],
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "detailMap": "_textures/metal_01.webp"
+  },
+  {
+   "name": "mc/mtl_propane_tank",
+   "texture": "_textures/propane_tank_col.webp",
+   "textureAlpha": false,
+   "color": "#989085",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/propane_tank_nml.normal.webp",
+   "specularMap": "_textures/propane_tank_spc-rgb_propane_6dbb2f65.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_plastic_bucket",
+   "texture": "_textures/plastic_bucket_col.webp",
+   "textureAlpha": false,
+   "color": "#414140",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/plastic_bucket_nml.normal.webp",
+   "specularMap": "_textures/plastic_bucket_spc-rgb_plast_7c97f814.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_plastic_bucket_dirt",
+   "texture": "_textures/plastic_bucket_dirt_col.webp",
+   "textureAlpha": true,
+   "color": "#8e7c69",
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "depthWrite": false,
+   "normalMap": "_textures/plastic_bucket_dirt_nml.normal.webp",
+   "specularMap": "_textures/plastic_bucket_dirt_spc-r30g30b30l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_cardboardbox",
+   "texture": "_textures/cardboard_box_color.webp",
+   "textureAlpha": false,
+   "color": "#8b7560",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/cardboard_box_normal.normal.webp",
+   "specularMap": "_textures/cardboard_box_spec-rgbl-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_barrel_damaged",
+   "texture": "_textures/barrel_damaged_col.webp",
+   "textureAlpha": false,
+   "color": "#1e201f",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "detailScale": [
+    16.0,
+    16.0,
+    0.0,
+    0.0
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "detailMap": "_textures/metal_01.webp"
+  },
+  {
+   "name": "mc/mtl_plastic_crates",
+   "texture": "_textures/plasticcrate_red.webp",
+   "textureAlpha": true,
+   "color": "#623e33",
+   "alphaTest": "ge128",
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/plastic_crates_bump.normal.webp",
+   "specularMap": "_textures/plasticcrate_spec-r30g30b30__5ecb3232.specular.webp",
+   "envMapParms": [
+    0.4,
+    10.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_me_pictureframes",
+   "texture": "_textures/me_pictureframes.webp",
+   "textureAlpha": false,
+   "color": "#937c5b",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/me_pictureframes_bump.normal.webp",
+   "specularMap": "_textures/me_pictureframes_spec-rgb__white-l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    4.0,
+    3.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_me_paintings3",
+   "texture": "_textures/me_paintings3.webp",
+   "textureAlpha": false,
+   "color": "#908c86",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "specularMap": "_textures/me_paintings3_spc-rgbl-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    3.0,
+    5.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_metal_pail",
+   "texture": "_textures/pail.webp",
+   "textureAlpha": false,
+   "color": "#69675c",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/pail_bump.normal.webp",
+   "specularMap": "_textures/pail_spec-rgb__white-l-11.specular.webp",
+   "detailScale": [
+    4.0,
+    4.0,
+    0.0,
+    0.0
+   ],
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "detailMap": "_textures/metal_01.webp"
+  },
+  {
+   "name": "mc/mtl_com_cash_register",
+   "texture": "_textures/com_cash_register_col.webp",
+   "textureAlpha": false,
+   "color": "#777457",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "specularMap": "_textures/com_cash_register_spc-r-49g-_6a04fa85.specular.webp",
+   "envMapParms": [
+    3.6,
+    3.6,
+    0.8,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_me_paintings2",
+   "texture": "_textures/me_paintings2.webp",
+   "textureAlpha": false,
+   "color": "#9b9692",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "specularMap": "_textures/me_paintings2_cos-rgbl-11.specular.webp",
+   "envMapParms": [
+    2.0,
+    3.0,
+    5.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_red_toolbox",
+   "texture": "_textures/red_toolbox_col.webp",
+   "textureAlpha": false,
+   "color": "#50332e",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/red_toolbox_nml.normal.webp",
+   "specularMap": "_textures/red_toolbox_spc-rgb_red_tool_1120824b.specular.webp",
+   "envMapParms": [
+    0.8,
+    4.0,
+    5.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_tire2",
+   "texture": "_textures/junktire2_col.webp",
+   "textureAlpha": false,
+   "color": "#353334",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/junktire2_nml.normal.webp",
+   "specularMap": "_textures/junktire2_spc-rgb_junktire2_cos-l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_paint_can",
+   "texture": "_textures/paint_can_col.webp",
+   "textureAlpha": false,
+   "color": "#7c7b73",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/paint_can_nml.normal.webp",
+   "specularMap": "_textures/paint_can_spc-rgb_paint_can_cos-l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_tire",
+   "texture": "_textures/junktire_col.webp",
+   "textureAlpha": false,
+   "color": "#343233",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/junktire_nml.normal.webp",
+   "specularMap": "_textures/junktire_spc-rgb_junktire_cos-l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ],
+ "models": [
+  {
+   "name": "bog_b_cinderblock_clutter",
+   "count": 104,
+   "mins": [
+    -8.0,
+    -4.0,
+    0.01
+   ],
+   "maxs": [
+    8.0,
+    4.0,
+    7.99
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 6000.0,
+     "vertexStart": 0,
+     "vertexCount": 120,
+     "indexStart": 0,
+     "indexCount": 252,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 252,
+       "material": 0
+      }
+     ]
+    }
+   ],
+   "radius": 11.992,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_bottle1",
+   "count": 49,
+   "mins": [
+    -1.55,
+    -1.55,
+    0.0
+   ],
+   "maxs": [
+    1.55,
+    1.55,
+    11.09
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 120,
+     "vertexCount": 154,
+     "indexStart": 252,
+     "indexCount": 468,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 468,
+       "material": 1
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 274,
+     "vertexCount": 58,
+     "indexStart": 720,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 108,
+       "material": 1
+      }
+     ]
+    }
+   ],
+   "radius": 11.1,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_milk_carton",
+   "count": 10,
+   "mins": [
+    -2.7,
+    -4.45,
+    0.0
+   ],
+   "maxs": [
+    2.7,
+    2.7,
+    15.83
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 332,
+     "vertexCount": 104,
+     "indexStart": 828,
+     "indexCount": 138,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 138,
+       "material": 2
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 436,
+     "vertexCount": 42,
+     "indexStart": 966,
+     "indexCount": 60,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 60,
+       "material": 2
+      }
+     ]
+    }
+   ],
+   "radius": 16.31,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_soup_can",
+   "count": 122,
+   "mins": [
+    -2.03,
+    -1.96,
+    -0.0
+   ],
+   "maxs": [
+    2.09,
+    1.96,
+    6.03
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 478,
+     "vertexCount": 69,
+     "indexStart": 1026,
+     "indexCount": 174,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 174,
+       "material": 3
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 547,
+     "vertexCount": 38,
+     "indexStart": 1200,
+     "indexCount": 78,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 78,
+       "material": 3
+      }
+     ]
+    }
+   ],
+   "radius": 6.38,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_plate_round1",
+   "count": 18,
+   "mins": [
+    -6.67,
+    -6.67,
+    0.0
+   ],
+   "maxs": [
+    6.67,
+    6.67,
+    1.01
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 256.0,
+     "vertexStart": 585,
+     "vertexCount": 122,
+     "indexStart": 1278,
+     "indexCount": 504,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 504,
+       "material": 4
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 707,
+     "vertexCount": 19,
+     "indexStart": 1782,
+     "indexCount": 66,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 66,
+       "material": 4
+      }
+     ]
+    }
+   ],
+   "radius": 6.747,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_pot_metal",
+   "count": 8,
+   "mins": [
+    -8.58,
+    -6.94,
+    -0.0
+   ],
+   "maxs": [
+    8.58,
+    6.94,
+    6.29
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 256.0,
+     "vertexStart": 726,
+     "vertexCount": 362,
+     "indexStart": 1848,
+     "indexCount": 1284,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1284,
+       "material": 5
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 512.0,
+     "vertexStart": 1088,
+     "vertexCount": 176,
+     "indexStart": 3132,
+     "indexCount": 588,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 588,
+       "material": 5
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000.0,
+     "vertexStart": 1264,
+     "vertexCount": 92,
+     "indexStart": 3720,
+     "indexCount": 240,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 240,
+       "material": 5
+      }
+     ]
+    }
+   ],
+   "radius": 10.58,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_pan_copper",
+   "count": 2,
+   "mins": [
+    -5.24,
+    -5.11,
+    0.0
+   ],
+   "maxs": [
+    5.21,
+    19.21,
+    7.66
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 256.0,
+     "vertexStart": 1356,
+     "vertexCount": 388,
+     "indexStart": 3960,
+     "indexCount": 1164,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1164,
+       "material": 5
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 512.0,
+     "vertexStart": 1744,
+     "vertexCount": 237,
+     "indexStart": 5124,
+     "indexCount": 636,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 636,
+       "material": 5
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000.0,
+     "vertexStart": 1981,
+     "vertexCount": 80,
+     "indexStart": 5760,
+     "indexCount": 120,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 120,
+       "material": 5
+      }
+     ]
+    }
+   ],
+   "radius": 20.678,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_propane_tank",
+   "count": 5,
+   "mins": [
+    -7.59,
+    -7.59,
+    0.0
+   ],
+   "maxs": [
+    7.59,
+    7.59,
+    20.19
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 2061,
+     "vertexCount": 1017,
+     "indexStart": 5880,
+     "indexCount": 2976,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 2976,
+       "material": 6
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 3078,
+     "vertexCount": 504,
+     "indexStart": 8856,
+     "indexCount": 1176,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1176,
+       "material": 6
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 3582,
+     "vertexCount": 242,
+     "indexStart": 10032,
+     "indexCount": 552,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 552,
+       "material": 6
+      }
+     ]
+    },
+    {
+     "lod": 3,
+     "dist": 1000000.0,
+     "vertexStart": 3824,
+     "vertexCount": 118,
+     "indexStart": 10584,
+     "indexCount": 318,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 318,
+       "material": 6
+      }
+     ]
+    }
+   ],
+   "radius": 20.586,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_plastic_bucket",
+   "count": 4,
+   "mins": [
+    -7.93,
+    -7.56,
+    -0.0
+   ],
+   "maxs": [
+    7.9,
+    7.39,
+    14.98
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 200.0,
+     "vertexStart": 3942,
+     "vertexCount": 495,
+     "indexStart": 10902,
+     "indexCount": 1182,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1080,
+       "material": 7
+      },
+      {
+       "indexStart": 1080,
+       "indexCount": 102,
+       "material": 8
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 400.0,
+     "vertexStart": 4437,
+     "vertexCount": 284,
+     "indexStart": 12084,
+     "indexCount": 732,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 654,
+       "material": 7
+      },
+      {
+       "indexStart": 654,
+       "indexCount": 78,
+       "material": 8
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000.0,
+     "vertexStart": 4721,
+     "vertexCount": 159,
+     "indexStart": 12816,
+     "indexCount": 342,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 324,
+       "material": 7
+      },
+      {
+       "indexStart": 324,
+       "indexCount": 18,
+       "material": 8
+      }
+     ]
+    },
+    {
+     "lod": 3,
+     "dist": 1200.0,
+     "vertexStart": 4880,
+     "vertexCount": 62,
+     "indexStart": 13158,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 174,
+       "material": 7
+      },
+      {
+       "indexStart": 174,
+       "indexCount": 6,
+       "material": 8
+      }
+     ]
+    }
+   ],
+   "radius": 16.7,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_cardboardboxshortclosed_2",
+   "count": 7,
+   "mins": [
+    -15.04,
+    -10.51,
+    0.0
+   ],
+   "maxs": [
+    15.04,
+    10.51,
+    9.32
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 300.0,
+     "vertexStart": 4942,
+     "vertexCount": 126,
+     "indexStart": 13338,
+     "indexCount": 210,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 210,
+       "material": 9
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000000.0,
+     "vertexStart": 5068,
+     "vertexCount": 52,
+     "indexStart": 13548,
+     "indexCount": 78,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 78,
+       "material": 9
+      }
+     ]
+    }
+   ],
+   "radius": 19.56,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_barrel_shard3",
+   "count": 36,
+   "mins": [
+    -4.57,
+    -6.74,
+    -0.0
+   ],
+   "maxs": [
+    4.76,
+    6.57,
+    1.24
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 5120,
+     "vertexCount": 88,
+     "indexStart": 13626,
+     "indexCount": 132,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 132,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 700.0,
+     "vertexStart": 5208,
+     "vertexCount": 26,
+     "indexStart": 13758,
+     "indexCount": 42,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 42,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000.0,
+     "vertexStart": 5234,
+     "vertexCount": 8,
+     "indexStart": 13800,
+     "indexCount": 12,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 12,
+       "material": 10
+      }
+     ]
+    }
+   ],
+   "radius": 6.831,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_bottle2",
+   "count": 53,
+   "mins": [
+    -1.82,
+    -1.82,
+    0.0
+   ],
+   "maxs": [
+    1.82,
+    1.82,
+    11.95
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 5242,
+     "vertexCount": 154,
+     "indexStart": 13812,
+     "indexCount": 468,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 468,
+       "material": 1
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 5396,
+     "vertexCount": 61,
+     "indexStart": 14280,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 108,
+       "material": 1
+      }
+     ]
+    }
+   ],
+   "radius": 11.977,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_plastic_crate1",
+   "count": 29,
+   "mins": [
+    -6.0,
+    -8.94,
+    0.02
+   ],
+   "maxs": [
+    6.0,
+    9.0,
+    9.97
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 2000.0,
+     "vertexStart": 5457,
+     "vertexCount": 104,
+     "indexStart": 14388,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 180,
+       "material": 11
+      }
+     ]
+    }
+   ],
+   "radius": 14.71,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_picture4",
+   "count": 1,
+   "mins": [
+    -13.24,
+    -1.13,
+    -18.48
+   ],
+   "maxs": [
+    13.26,
+    0.05,
+    1.39
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 1000000.0,
+     "vertexStart": 5561,
+     "vertexCount": 74,
+     "indexStart": 14568,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 96,
+       "material": 12
+      },
+      {
+       "indexStart": 96,
+       "indexCount": 12,
+       "material": 13
+      }
+     ]
+    }
+   ],
+   "radius": 22.743,
+   "lodRamp": 0,
+   "contents": 17
+  },
+  {
+   "name": "me_picture5",
+   "count": 1,
+   "mins": [
+    -14.69,
+    -1.34,
+    -21.15
+   ],
+   "maxs": [
+    15.71,
+    0.06,
+    0.91
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 1000000.0,
+     "vertexStart": 5635,
+     "vertexCount": 72,
+     "indexStart": 14676,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 96,
+       "material": 12
+      },
+      {
+       "indexStart": 96,
+       "indexCount": 12,
+       "material": 13
+      }
+     ]
+    }
+   ],
+   "radius": 26.354,
+   "lodRamp": 0,
+   "contents": 17
+  },
+  {
+   "name": "me_picture7",
+   "count": 2,
+   "mins": [
+    -13.57,
+    -1.36,
+    -17.61
+   ],
+   "maxs": [
+    13.48,
+    0.06,
+    1.0
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 1000000.0,
+     "vertexStart": 5707,
+     "vertexCount": 72,
+     "indexStart": 14784,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 96,
+       "material": 12
+      },
+      {
+       "indexStart": 96,
+       "indexCount": 12,
+       "material": 13
+      }
+     ]
+    }
+   ],
+   "radius": 22.234,
+   "lodRamp": 0,
+   "contents": 17
+  },
+  {
+   "name": "me_picture8",
+   "count": 1,
+   "mins": [
+    -13.58,
+    -1.27,
+    -15.87
+   ],
+   "maxs": [
+    12.78,
+    0.05,
+    1.14
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 1000000.0,
+     "vertexStart": 5779,
+     "vertexCount": 72,
+     "indexStart": 14892,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 96,
+       "material": 12
+      },
+      {
+       "indexStart": 96,
+       "indexCount": 12,
+       "material": 13
+      }
+     ]
+    }
+   ],
+   "radius": 20.89,
+   "lodRamp": 0,
+   "contents": 17
+  },
+  {
+   "name": "com_pail_metal2",
+   "count": 2,
+   "mins": [
+    -7.86,
+    -7.44,
+    0.02
+   ],
+   "maxs": [
+    8.03,
+    7.41,
+    20.65
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 250.0,
+     "vertexStart": 5851,
+     "vertexCount": 420,
+     "indexStart": 15000,
+     "indexCount": 1032,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1032,
+       "material": 14
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 500.0,
+     "vertexStart": 6271,
+     "vertexCount": 136,
+     "indexStart": 16032,
+     "indexCount": 384,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 384,
+       "material": 14
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 6407,
+     "vertexCount": 43,
+     "indexStart": 16416,
+     "indexCount": 90,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 90,
+       "material": 14
+      }
+     ]
+    }
+   ],
+   "radius": 21.254,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_cash_register",
+   "count": 2,
+   "mins": [
+    -9.34,
+    -11.46,
+    -0.02
+   ],
+   "maxs": [
+    9.34,
+    11.05,
+    12.31
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 6450,
+     "vertexCount": 424,
+     "indexStart": 16506,
+     "indexCount": 726,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 726,
+       "material": 15
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000000.0,
+     "vertexStart": 6874,
+     "vertexCount": 76,
+     "indexStart": 17232,
+     "indexCount": 132,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 132,
+       "material": 15
+      }
+     ]
+    }
+   ],
+   "radius": 17.283,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_picture10",
+   "count": 1,
+   "mins": [
+    -16.9,
+    -1.33,
+    -25.64
+   ],
+   "maxs": [
+    16.94,
+    0.05,
+    0.61
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 1000000.0,
+     "vertexStart": 6950,
+     "vertexCount": 72,
+     "indexStart": 17364,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 96,
+       "material": 12
+      },
+      {
+       "indexStart": 96,
+       "indexCount": 12,
+       "material": 16
+      }
+     ]
+    }
+   ],
+   "radius": 30.756,
+   "lodRamp": 0,
+   "contents": 17
+  },
+  {
+   "name": "me_picture6",
+   "count": 2,
+   "mins": [
+    -14.92,
+    -1.2,
+    -18.21
+   ],
+   "maxs": [
+    15.04,
+    0.05,
+    0.51
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 1000000.0,
+     "vertexStart": 7022,
+     "vertexCount": 72,
+     "indexStart": 17472,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 96,
+       "material": 12
+      },
+      {
+       "indexStart": 96,
+       "indexCount": 12,
+       "material": 13
+      }
+     ]
+    }
+   ],
+   "radius": 23.619,
+   "lodRamp": 0,
+   "contents": 17
+  },
+  {
+   "name": "com_barrel_shard4",
+   "count": 12,
+   "mins": [
+    -5.57,
+    -5.0,
+    0.01
+   ],
+   "maxs": [
+    6.51,
+    2.15,
+    2.09
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 7094,
+     "vertexCount": 56,
+     "indexStart": 17580,
+     "indexCount": 132,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 132,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 700.0,
+     "vertexStart": 7150,
+     "vertexCount": 36,
+     "indexStart": 17712,
+     "indexCount": 66,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 66,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000.0,
+     "vertexStart": 7186,
+     "vertexCount": 26,
+     "indexStart": 17778,
+     "indexCount": 60,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 60,
+       "material": 10
+      }
+     ]
+    }
+   ],
+   "radius": 7.704,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_plastic_crate2",
+   "count": 12,
+   "mins": [
+    -6.0,
+    -6.0,
+    0.0
+   ],
+   "maxs": [
+    5.99,
+    6.0,
+    10.0
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 2000.0,
+     "vertexStart": 7212,
+     "vertexCount": 48,
+     "indexStart": 17838,
+     "indexCount": 84,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 84,
+       "material": 11
+      }
+     ]
+    }
+   ],
+   "radius": 13.119,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_red_toolbox",
+   "count": 3,
+   "mins": [
+    -4.84,
+    -13.0,
+    0.0
+   ],
+   "maxs": [
+    4.99,
+    12.99,
+    10.46
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 2500.0,
+     "vertexStart": 7260,
+     "vertexCount": 312,
+     "indexStart": 17922,
+     "indexCount": 630,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 630,
+       "material": 17
+      }
+     ]
+    }
+   ],
+   "radius": 15.656,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_junktire2",
+   "count": 8,
+   "mins": [
+    -12.07,
+    -3.44,
+    -12.07
+   ],
+   "maxs": [
+    12.07,
+    3.44,
+    12.07
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 200.0,
+     "vertexStart": 7572,
+     "vertexCount": 692,
+     "indexStart": 18552,
+     "indexCount": 1536,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1536,
+       "material": 18
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 600.0,
+     "vertexStart": 8264,
+     "vertexCount": 272,
+     "indexStart": 20088,
+     "indexCount": 768,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 768,
+       "material": 18
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000000.0,
+     "vertexStart": 8536,
+     "vertexCount": 146,
+     "indexStart": 20856,
+     "indexCount": 360,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 360,
+       "material": 18
+      }
+     ]
+    }
+   ],
+   "radius": 12.334,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_bottle3",
+   "count": 5,
+   "mins": [
+    -2.0,
+    -2.0,
+    0.0
+   ],
+   "maxs": [
+    2.0,
+    2.0,
+    11.0
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 8682,
+     "vertexCount": 164,
+     "indexStart": 21216,
+     "indexCount": 516,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 516,
+       "material": 1
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 8846,
+     "vertexCount": 58,
+     "indexStart": 21732,
+     "indexCount": 132,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 132,
+       "material": 1
+      }
+     ]
+    }
+   ],
+   "radius": 11.065,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_paintcan",
+   "count": 7,
+   "mins": [
+    -5.36,
+    -6.05,
+    0.02
+   ],
+   "maxs": [
+    5.95,
+    6.13,
+    12.95
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 8904,
+     "vertexCount": 368,
+     "indexStart": 21864,
+     "indexCount": 936,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 936,
+       "material": 19
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 9272,
+     "vertexCount": 190,
+     "indexStart": 22800,
+     "indexCount": 414,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 414,
+       "material": 19
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 9462,
+     "vertexCount": 110,
+     "indexStart": 23214,
+     "indexCount": 198,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 198,
+       "material": 19
+      }
+     ]
+    }
+   ],
+   "radius": 14.017,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_junktire",
+   "count": 10,
+   "mins": [
+    -12.07,
+    -3.44,
+    -12.07
+   ],
+   "maxs": [
+    12.07,
+    3.44,
+    12.07
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 200.0,
+     "vertexStart": 9572,
+     "vertexCount": 692,
+     "indexStart": 23412,
+     "indexCount": 1536,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1536,
+       "material": 20
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 600.0,
+     "vertexStart": 10264,
+     "vertexCount": 272,
+     "indexStart": 24948,
+     "indexCount": 768,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 768,
+       "material": 20
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 8000.0,
+     "vertexStart": 10536,
+     "vertexCount": 146,
+     "indexStart": 25716,
+     "indexCount": 360,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 360,
+       "material": 20
+      }
+     ]
+    }
+   ],
+   "radius": 12.334,
+   "lodRamp": 0,
+   "contents": 1
+  }
+ ],
+ "stats": {
+  "instances": 516,
+  "byType": {
+   "clutter": 498,
+   "destruct": 18
+  },
+  "brushEntities": 0,
+  "models": 28,
+  "modelsWithGeometry": 28,
+  "instancesWithGeometry": 516,
+  "fallbackModels": {},
+  "unnamed": 0,
+  "vertices": 10682,
+  "indices": 26076,
+  "lod0InstanceTriangles": 64972,
+  "lowInstanceTriangles": 24216,
+  "materials": 21,
+  "materialsTextured": 21,
+  "lod0SurfacesWithoutMaterial": 0,
+  "destructible": 18,
+  "withDestroyFx": 0
+ },
+ "note": "The map's dynamic entities (clipMap_t.dynEntDefList[0]) at the pose the map places them; Activision's models, extracted from the game files (see maps3d/NOTICE.md)."
+}

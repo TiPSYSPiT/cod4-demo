@@ -1,0 +1,1030 @@
+{
+ "format": "cod4-demo-props/2",
+ "kind": "dynents",
+ "file": "dynents.bin",
+ "stride": 14,
+ "sections": {
+  "instances": {
+   "offset": 0,
+   "length": 7224
+  },
+  "position": {
+   "offset": 7224,
+   "length": 47208
+  },
+  "normal": {
+   "offset": 54432,
+   "length": 15736
+  },
+  "uv": {
+   "offset": 70168,
+   "length": 31472
+  },
+  "index": {
+   "offset": 101640,
+   "length": 23208
+  },
+  "type": {
+   "offset": 124848,
+   "length": 129
+  },
+  "color": {
+   "offset": 124980,
+   "length": 15736
+  }
+ },
+ "fields": "instances: model index, origin xyz, axis rows (forward xyz, left xyz, up xyz), scale; type: DynEntityDef.type per instance (1 clutter, 2 destruct)",
+ "instanceCount": 129,
+ "materials": [
+  {
+   "name": "mc/mtl_red_toolbox",
+   "texture": "_textures/red_toolbox_col.webp",
+   "textureAlpha": false,
+   "color": "#50332e",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/red_toolbox_nml.normal.webp",
+   "specularMap": "_textures/red_toolbox_spc-rgb_red_tool_1120824b.specular.webp",
+   "envMapParms": [
+    0.8,
+    4.0,
+    5.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_plastic_bucket",
+   "texture": "_textures/plastic_bucket_col.webp",
+   "textureAlpha": false,
+   "color": "#414140",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/plastic_bucket_nml.normal.webp",
+   "specularMap": "_textures/plastic_bucket_spc-rgb_plast_7c97f814.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_plastic_bucket_dirt",
+   "texture": "_textures/plastic_bucket_dirt_col.webp",
+   "textureAlpha": true,
+   "color": "#8e7c69",
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "depthWrite": false,
+   "normalMap": "_textures/plastic_bucket_dirt_nml.normal.webp",
+   "specularMap": "_textures/plastic_bucket_dirt_spc-r30g30b30l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_paint_can",
+   "texture": "_textures/paint_can_col.webp",
+   "textureAlpha": false,
+   "color": "#7c7b73",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/paint_can_nml.normal.webp",
+   "specularMap": "_textures/paint_can_spc-rgb_paint_can_cos-l-11.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_plasticbottles",
+   "texture": "_textures/plastic_bottles_col.webp",
+   "textureAlpha": false,
+   "color": "#716750",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/plastic_bottles_nml.normal.webp",
+   "specularMap": "_textures/plastic_bottles_spc-rgb_plas_dfda3ded.specular.webp",
+   "envMapParms": [
+    0.4,
+    12.0,
+    0.9,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_milk_carton",
+   "texture": "_textures/milk_carton_col.webp",
+   "textureAlpha": false,
+   "color": "#8c8c8c",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": true,
+   "depthWrite": true,
+   "specularMap": "_textures/milk_carton_spc-rgb_milk_car_33deef45.specular.webp",
+   "envMapParms": [
+    0.8,
+    2.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_mango_redorange",
+   "texture": "_textures/mango_redorange_col.webp",
+   "textureAlpha": false,
+   "color": "#705837",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/mango_redorange_nml.normal.webp",
+   "specularMap": "_textures/mango_redorange_spc-rgb_mang_d811f4a6.specular.webp",
+   "envMapParms": [
+    0.0,
+    12.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_mango_green",
+   "texture": "_textures/mango_green_col.webp",
+   "textureAlpha": false,
+   "color": "#747948",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/mango_redorange_nml.normal.webp",
+   "specularMap": "_textures/mango_redorange_spc-rgb_mang_d811f4a6.specular.webp",
+   "envMapParms": [
+    0.0,
+    12.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_orange",
+   "texture": "_textures/orange_col.webp",
+   "textureAlpha": false,
+   "color": "#956214",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/orange_nml.normal.webp",
+   "specularMap": "_textures/orange_spc-rgb_orange_cos-l-11.specular.webp",
+   "envMapParms": [
+    0.0,
+    12.0,
+    1.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_stone_column2",
+   "texture": null,
+   "textureAlpha": false,
+   "color": null,
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "envMapParms": [
+    0.8,
+    4.0,
+    2.5,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_watermelon",
+   "texture": "_textures/watermelon_col.webp",
+   "textureAlpha": false,
+   "color": "#465142",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/watermelon_nml.normal.webp",
+   "specularMap": "_textures/watermelon_spc-rgb_watermelo_fd5a929b.specular.webp",
+   "envMapParms": [
+    0.0,
+    12.0,
+    1.2,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "name": "mc/mtl_com_hatchet",
+   "texture": "_textures/com_hatchet_col.webp",
+   "textureAlpha": false,
+   "color": "#352718",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "specularMap": "_textures/com_hatchet_spc-r-49g-49b-49_7adfe77b.specular.webp",
+   "envMapParms": [
+    3.2,
+    3.2,
+    5.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ],
+ "models": [
+  {
+   "name": "com_red_toolbox",
+   "count": 1,
+   "mins": [
+    -4.84,
+    -13.0,
+    0.0
+   ],
+   "maxs": [
+    4.99,
+    12.99,
+    10.46
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 2500.0,
+     "vertexStart": 0,
+     "vertexCount": 312,
+     "indexStart": 0,
+     "indexCount": 630,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 630,
+       "material": 0
+      }
+     ]
+    }
+   ],
+   "radius": 15.656,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_plastic_bucket",
+   "count": 10,
+   "mins": [
+    -7.93,
+    -7.56,
+    -0.0
+   ],
+   "maxs": [
+    7.9,
+    7.39,
+    14.98
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 200.0,
+     "vertexStart": 312,
+     "vertexCount": 495,
+     "indexStart": 630,
+     "indexCount": 1182,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 1080,
+       "material": 1
+      },
+      {
+       "indexStart": 1080,
+       "indexCount": 102,
+       "material": 2
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 400.0,
+     "vertexStart": 807,
+     "vertexCount": 284,
+     "indexStart": 1812,
+     "indexCount": 732,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 654,
+       "material": 1
+      },
+      {
+       "indexStart": 654,
+       "indexCount": 78,
+       "material": 2
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1000.0,
+     "vertexStart": 1091,
+     "vertexCount": 159,
+     "indexStart": 2544,
+     "indexCount": 342,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 324,
+       "material": 1
+      },
+      {
+       "indexStart": 324,
+       "indexCount": 18,
+       "material": 2
+      }
+     ]
+    },
+    {
+     "lod": 3,
+     "dist": 1200.0,
+     "vertexStart": 1250,
+     "vertexCount": 62,
+     "indexStart": 2886,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 174,
+       "material": 1
+      },
+      {
+       "indexStart": 174,
+       "indexCount": 6,
+       "material": 2
+      }
+     ]
+    }
+   ],
+   "radius": 16.7,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_paintcan",
+   "count": 3,
+   "mins": [
+    -5.36,
+    -6.05,
+    0.02
+   ],
+   "maxs": [
+    5.95,
+    6.13,
+    12.95
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 1312,
+     "vertexCount": 368,
+     "indexStart": 3066,
+     "indexCount": 936,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 936,
+       "material": 3
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 1680,
+     "vertexCount": 190,
+     "indexStart": 4002,
+     "indexCount": 414,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 414,
+       "material": 3
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 1870,
+     "vertexCount": 110,
+     "indexStart": 4416,
+     "indexCount": 198,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 198,
+       "material": 3
+      }
+     ]
+    }
+   ],
+   "radius": 14.017,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_bottle1",
+   "count": 24,
+   "mins": [
+    -1.55,
+    -1.55,
+    0.0
+   ],
+   "maxs": [
+    1.55,
+    1.55,
+    11.09
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 1980,
+     "vertexCount": 154,
+     "indexStart": 4614,
+     "indexCount": 468,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 468,
+       "material": 4
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 2134,
+     "vertexCount": 58,
+     "indexStart": 5082,
+     "indexCount": 108,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 108,
+       "material": 4
+      }
+     ]
+    }
+   ],
+   "radius": 11.1,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_milk_carton",
+   "count": 9,
+   "mins": [
+    -2.7,
+    -4.45,
+    0.0
+   ],
+   "maxs": [
+    2.7,
+    2.7,
+    15.83
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 500.0,
+     "vertexStart": 2192,
+     "vertexCount": 104,
+     "indexStart": 5190,
+     "indexCount": 138,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 138,
+       "material": 5
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 1000.0,
+     "vertexStart": 2296,
+     "vertexCount": 42,
+     "indexStart": 5328,
+     "indexCount": 60,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 60,
+       "material": 5
+      }
+     ]
+    }
+   ],
+   "radius": 16.31,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_fruit_mango_redorange",
+   "count": 7,
+   "mins": [
+    -3.39,
+    -2.4,
+    0.0
+   ],
+   "maxs": [
+    3.39,
+    2.4,
+    4.29
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 2338,
+     "vertexCount": 162,
+     "indexStart": 5388,
+     "indexCount": 792,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 792,
+       "material": 6
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 2500,
+     "vertexCount": 46,
+     "indexStart": 6180,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 180,
+       "material": 6
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 2546,
+     "vertexCount": 22,
+     "indexStart": 6360,
+     "indexCount": 72,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 72,
+       "material": 6
+      }
+     ]
+    }
+   ],
+   "radius": 4.385,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_fruit_mango_green",
+   "count": 10,
+   "mins": [
+    -3.39,
+    -2.4,
+    0.0
+   ],
+   "maxs": [
+    3.39,
+    2.4,
+    4.29
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 2568,
+     "vertexCount": 162,
+     "indexStart": 6432,
+     "indexCount": 792,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 792,
+       "material": 7
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 2730,
+     "vertexCount": 46,
+     "indexStart": 7224,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 180,
+       "material": 7
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 2776,
+     "vertexCount": 22,
+     "indexStart": 7404,
+     "indexCount": 72,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 72,
+       "material": 7
+      }
+     ]
+    }
+   ],
+   "radius": 4.385,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_fruit_orange",
+   "count": 54,
+   "mins": [
+    -1.92,
+    -2.52,
+    -0.03
+   ],
+   "maxs": [
+    2.07,
+    1.48,
+    3.54
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 2798,
+     "vertexCount": 167,
+     "indexStart": 7476,
+     "indexCount": 792,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 792,
+       "material": 8
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 2965,
+     "vertexCount": 47,
+     "indexStart": 8268,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 180,
+       "material": 8,
+       "materialWas": "mc/mtl_stone_column2"
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 3012,
+     "vertexCount": 26,
+     "indexStart": 8448,
+     "indexCount": 72,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 72,
+       "material": 8,
+       "materialWas": "mc/mtl_stone_column2"
+      }
+     ]
+    }
+   ],
+   "radius": 3.697,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_fruit_watermelon_oblong",
+   "count": 8,
+   "mins": [
+    -9.62,
+    -6.21,
+    -6.21
+   ],
+   "maxs": [
+    9.62,
+    6.21,
+    6.21
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 3038,
+     "vertexCount": 176,
+     "indexStart": 8520,
+     "indexCount": 792,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 792,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 3214,
+     "vertexCount": 52,
+     "indexStart": 9312,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 180,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 3266,
+     "vertexCount": 28,
+     "indexStart": 9492,
+     "indexCount": 72,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 72,
+       "material": 10
+      }
+     ]
+    }
+   ],
+   "radius": 9.617,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "me_fruit_watermelon_round",
+   "count": 2,
+   "mins": [
+    -5.88,
+    -5.9,
+    -5.69
+   ],
+   "maxs": [
+    5.88,
+    5.9,
+    5.69
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 400.0,
+     "vertexStart": 3294,
+     "vertexCount": 176,
+     "indexStart": 9564,
+     "indexCount": 792,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 792,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 800.0,
+     "vertexStart": 3470,
+     "vertexCount": 53,
+     "indexStart": 10356,
+     "indexCount": 180,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 180,
+       "material": 10
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 2000.0,
+     "vertexStart": 3523,
+     "vertexCount": 28,
+     "indexStart": 10536,
+     "indexCount": 72,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 72,
+       "material": 10
+      }
+     ]
+    }
+   ],
+   "radius": 5.954,
+   "lodRamp": 0,
+   "contents": 1
+  },
+  {
+   "name": "com_hatchet",
+   "count": 1,
+   "mins": [
+    0.0,
+    -1.01,
+    -0.27
+   ],
+   "maxs": [
+    25.1,
+    0.86,
+    8.88
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 350.0,
+     "vertexStart": 3551,
+     "vertexCount": 212,
+     "indexStart": 10608,
+     "indexCount": 588,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 588,
+       "material": 11
+      }
+     ]
+    },
+    {
+     "lod": 1,
+     "dist": 600.0,
+     "vertexStart": 3763,
+     "vertexCount": 114,
+     "indexStart": 11196,
+     "indexCount": 276,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 276,
+       "material": 11
+      }
+     ]
+    },
+    {
+     "lod": 2,
+     "dist": 1200.0,
+     "vertexStart": 3877,
+     "vertexCount": 57,
+     "indexStart": 11472,
+     "indexCount": 132,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 132,
+       "material": 11
+      }
+     ]
+    }
+   ],
+   "radius": 25.642,
+   "lodRamp": 0,
+   "contents": 1
+  }
+ ],
+ "stats": {
+  "instances": 129,
+  "byType": {
+   "clutter": 119,
+   "destruct": 10
+  },
+  "brushEntities": 0,
+  "models": 11,
+  "modelsWithGeometry": 11,
+  "instancesWithGeometry": 129,
+  "fallbackModels": {},
+  "unnamed": 0,
+  "vertices": 3934,
+  "indices": 11604,
+  "lod0InstanceTriangles": 30824,
+  "lowInstanceTriangles": 4040,
+  "materials": 12,
+  "materialsTextured": 11,
+  "lod0SurfacesWithoutMaterial": 0,
+  "destructible": 10,
+  "withDestroyFx": 10
+ },
+ "note": "The map's dynamic entities (clipMap_t.dynEntDefList[0]) at the pose the map places them; Activision's models, extracted from the game files (see maps3d/NOTICE.md)."
+}

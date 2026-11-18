@@ -1,0 +1,122 @@
+{
+ "format": "cod4-demo-props/2",
+ "kind": "dynents",
+ "file": "dynents.bin",
+ "stride": 14,
+ "sections": {
+  "instances": {
+   "offset": 0,
+   "length": 4480
+  },
+  "position": {
+   "offset": 4480,
+   "length": 1440
+  },
+  "normal": {
+   "offset": 5920,
+   "length": 480
+  },
+  "uv": {
+   "offset": 6400,
+   "length": 960
+  },
+  "index": {
+   "offset": 7360,
+   "length": 504
+  },
+  "type": {
+   "offset": 7864,
+   "length": 80
+  },
+  "color": {
+   "offset": 7944,
+   "length": 480
+  }
+ },
+ "fields": "instances: model index, origin xyz, axis rows (forward xyz, left xyz, up xyz), scale; type: DynEntityDef.type per instance (1 clutter, 2 destruct)",
+ "instanceCount": 80,
+ "materials": [
+  {
+   "name": "mc/me_cinderblock_wall2",
+   "texture": "_textures/me_cinderblock_wall02_col.webp",
+   "textureAlpha": false,
+   "color": "#928c80",
+   "alphaTest": null,
+   "blend": null,
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/me_cinderblock_wall02_nml.normal.webp",
+   "specularMap": "_textures/me_cinderblock_wall02_spc-rg_2e3b23af.specular.webp",
+   "envMapParms": [
+    0.8,
+    4.8,
+    2.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ],
+ "models": [
+  {
+   "name": "bog_b_cinderblock_clutter",
+   "count": 80,
+   "mins": [
+    -8.0,
+    -4.0,
+    0.01
+   ],
+   "maxs": [
+    8.0,
+    4.0,
+    7.99
+   ],
+   "lods": [
+    {
+     "lod": 0,
+     "dist": 6000.0,
+     "vertexStart": 0,
+     "vertexCount": 120,
+     "indexStart": 0,
+     "indexCount": 252,
+     "surfaces": [
+      {
+       "indexStart": 0,
+       "indexCount": 252,
+       "material": 0
+      }
+     ]
+    }
+   ],
+   "radius": 11.992,
+   "lodRamp": 0,
+   "contents": 1
+  }
+ ],
+ "stats": {
+  "instances": 80,
+  "byType": {
+   "clutter": 80
+  },
+  "brushEntities": 0,
+  "models": 1,
+  "modelsWithGeometry": 1,
+  "instancesWithGeometry": 80,
+  "fallbackModels": {},
+  "unnamed": 0,
+  "vertices": 120,
+  "indices": 252,
+  "lod0InstanceTriangles": 6720,
+  "lowInstanceTriangles": 6720,
+  "materials": 1,
+  "materialsTextured": 1,
+  "lod0SurfacesWithoutMaterial": 0,
+  "destructible": 0,
+  "withDestroyFx": 0
+ },
+ "note": "The map's dynamic entities (clipMap_t.dynEntDefList[0]) at the pose the map places them; Activision's models, extracted from the game files (see maps3d/NOTICE.md)."
+}

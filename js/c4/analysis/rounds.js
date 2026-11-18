@@ -1,6 +1,6 @@
 /* Round detection for (Promod) Search & Destroy.
  *
- * Observed sequence per round (docs/ANALYSIS.md, section 4):
+ * Observed sequence per round (the 2D viewer's ANALYSIS.md, section 4):
  *   'm' + 'n' fast restart  -> strat time -> config string 11 (round timer) set
  *   -> round live -> team score G (axis) / H (allies) increases -> status line
  *   "Attack eliminated" / "Defence eliminated" / "Time Elapsed" (not sent by every

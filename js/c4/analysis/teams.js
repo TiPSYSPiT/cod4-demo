@@ -10,7 +10,7 @@ C4.define('teams', function (C4) {
   const { stripColors } = C4.text;
   const SWAP_WINDOW = 5000;
 
-  function analyzeTeams(col, firstTime, lastTime) {
+  function analyzeTeams(col, lastTime) {
     // per client: list of [t, team]
     const byClient = new Map();
     for (const e of col.teamTimeline) {

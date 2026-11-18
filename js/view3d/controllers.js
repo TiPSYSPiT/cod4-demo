@@ -188,6 +188,13 @@ export class Controllers {
     if (!P || !P.legs) return null;
     const i = upperBound(P.t, t) - 1;
     if (i < 0 || (P.flags[i] & PF.DEAD)) return null;
+    return this.atSample(cl, i, t);
+  }
+
+  /** at() with the sample given: the state of sample i carried on to time t (at or after the sample) - also past the
+   *  next sample, as a living model shows it until a kill hides it (actors.js: what a corpse takes over) */
+  atSample(cl, i, t) {
+    const P = this.M.d.positions[cl];
     let C = this.cache.get(cl);
     if (!C) {
       // per sample the latest restart at or before it; checkpoint sample index -> state at that sample

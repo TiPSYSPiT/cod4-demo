@@ -6,9 +6,9 @@
  * screen sees more at the sides, which is what three's vertical camera.fov with the canvas' aspect does. The view model has no
  * fov of its own (one refdef), only its own near plane (viewmodel.js). */
 
-export const CG_FOV = 80;               // the top value of Promod's menu (ui_mp/options_multi.menu)
-export const CG_FOV_SCALE = 1.125;      // Promod's option (promod/client.gsc setFOVScale)
-export const CG_FOV_MIN = 10;           // the default of cg_fovMin
+const CG_FOV = 80;               // the top value of Promod's menu (ui_mp/options_multi.menu)
+const CG_FOV_SCALE = 1.125;      // Promod's option (promod/client.gsc setFOVScale)
+const CG_FOV_MIN = 10;           // the default of cg_fovMin
 // cg_gun_x: 0.2 x the player's PROMOD_GUN_X (promod/client.gsc), 0 unless changed (0.2 .. 1.0 are the other values of the menu);
 // y and z: Promod leaves them at the game's 0. Units along the view axes: x forward, y left, z up (cg_weapons.cpp CG_AddViewWeapon)
 export const CG_GUN_X = 0;

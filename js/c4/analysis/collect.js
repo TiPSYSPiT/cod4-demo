@@ -1,6 +1,10 @@
 /* One pass over the demo: collects the raw facts the analysis needs.
  * Times are absolute server times here; build.js converts them to "ms since
- * the first snapshot". */
+ * the first snapshot".
+ * Parser and analysis come from the 2D demo viewer this project started from; what this project
+ * added to them for its 3D view is marked "3D viewer:". Comments that cite that viewer's own
+ * documents (its ANALYSIS.md, its Python reference parser) point into its repository - those files
+ * are not part of this project. */
 C4.define('collect', function (C4) {
   'use strict';
   const { u2f } = C4.msg;
@@ -8,18 +12,18 @@ C4.define('collect', function (C4) {
   const K = C4.constants;
   const { decode, BigConfigString } = C4.servercmd;
 
-  // entityState word offsets (see python/cod4demo/states.py)
+  // entityState word offsets (as in the 2D viewer's Python reference parser, states.py)
   const E_TYPE = 1, E_EFLAGS = 2, E_POS_TRTYPE = 3, E_POS_TRTIME = 4, E_POS = 6, E_VEL = 9,
     E_APOS = 15, E_U0 = 21, E_OTHER = 29, E_ATTACKER = 30, E_CLIENTNUM = 35, E_EVENTPARM = 39,
     E_EVENTSEQ = 40, E_EVENTS = 41, E_EVENTPARMS = 45, E_WEAPON = 49, E_SURFTYPE = 33, E_UN1 = 53,
     E_INDEX = 34,                       // model index (config string MODELS + index)
     E_WEAPONMODEL = 50,                 // the world model variant of the weapon (worldModel[n]: camouflage)
     E_SOLID = 38;
-  // cod4-demo: an entity whose solid is SOLID_BMODEL (0xFFFFFF) is a brush model - its index is the
+  // 3D viewer: an entity whose solid is SOLID_BMODEL (0xFFFFFF) is a brush model - its index is the
   // map's inline brush model, not a config string model (CG_ScriptMover: R_GetBrushModel(index)); named
   // '*index' like the map's entity string, never looked up among the XModels
   const SOLID_BMODEL = 0xFFFFFF;
-  // the bomb (Search & Destroy, docs/ANALYSIS.md 3.11): the script model of the bomb lying on the
+  // the bomb (Search & Destroy; the 2D viewer's ANALYSIS.md 3.11): the script model of the bomb lying on the
   // ground / planted, and the compass objectives of the player state
   const BOMB_MODEL_RE = /^prop_suitcase_bomb/;
   const BOMB_OBJ_ICON = 'compass_waypoint_bomb';
@@ -33,7 +37,7 @@ C4.define('collect', function (C4) {
   const SOUND_EVENTS = new Set([9, 15, 16, 17, 18, 19, 20, 21, 23, 26, 27, 28, 30, 31, 32, 33, 35, 36, 37, 38,
     72, 73, 74, 75, 76]);                                    // item pickup, reload, weapon raise / put away, shots,
   const isSoundEvent = ev => SOUND_EVENTS.has(ev) || (ev >= 77 && ev < 135);   // melee, grenade, footsteps, jump; landing (+ pain)
-  // cod4-demo (the 3D view's sounds, CG_EntityEvent): the player events that play a sound - foliage,
+  // 3D viewer (the 3D view's sounds, CG_EntityEvent): the player events that play a sound - foliage,
   // sound alias, reload / raise / put away / pull back, shots, rechamber, melee, footsteps, jump, landings
   // (+ item / ammo pickup, the dry fire of no ammo, the recorder's offhand prepare / use: pin pull and throw)
   const SND_PLAYER_EVENTS = new Set([1, 3, 4, 9, 10, 11, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 35, 36, 38]);
@@ -50,21 +54,21 @@ C4.define('collect', function (C4) {
     spreadOverride: PS_INDEX['spreadOverride'], spreadOverrideState: PS_INDEX['spreadOverrideState'],
     legsAnim: PS_INDEX['legsAnim'], torsoAnim: PS_INDEX['torsoAnim'],
     moveDir: PS_INDEX['movementDir'], lean: PS_INDEX['leanf'], torsoPitch: PS_INDEX['fTorsoPitch'], waistPitch: PS_INDEX['fWaistPitch'],
-    // cod4-demo (the first-person view model): the weapon's animation and state, the movement
+    // 3D viewer (the first-person view model): the weapon's animation and state, the movement
     weapAnim: PS_INDEX['weapAnim'], weaponState: PS_INDEX['weaponstate'], weaponTime: PS_INDEX['weaponTime'], weaponDelay: PS_INDEX['weaponDelay'],
     bobCycle: PS_INDEX['bobCycle'], vx: PS_INDEX['velocity[0]'], vy: PS_INDEX['velocity[1]'], vz: PS_INDEX['velocity[2]'],
     groundEnt: PS_INDEX['groundEntityNum'], pmFlags: PS_INDEX['pm_flags'], weapFlags: PS_INDEX['weapFlags'], shotCount: PS_INDEX['weaponShotCount'],
     offhand: PS_INDEX['offHandIndex'], holdBreath: PS_INDEX['holdBreathScale'], grenadeTimeLeft: PS_INDEX['grenadeTimeLeft'],
     shockIndex: PS_INDEX['shellshockIndex'], shockTime: PS_INDEX['shellshockTime'], shockDuration: PS_INDEX['shellshockDuration'],
-    // cod4-demo (the first-person HUD): the damage state, the cursor hints, the equipped special grenade
-    damageEvent: PS_INDEX['damageEvent'], damageYaw: PS_INDEX['damageYaw'], damagePitch: PS_INDEX['damagePitch'],
-    damageCount: PS_INDEX['damageCount'], damageDuration: PS_INDEX['damageDuration'], flinch: PS_INDEX['flinchYawAnim'],
+    // 3D viewer (the first-person HUD): the damage state, the cursor hints, the equipped special grenade
+    // (damageEvent, damageYaw and damageCount: above)
+    damagePitch: PS_INDEX['damagePitch'], damageDuration: PS_INDEX['damageDuration'], flinch: PS_INDEX['flinchYawAnim'],
     mantle: PS_INDEX['mantleState.flags'], cursorHint: PS_INDEX['cursorHint'], cursorHintString: PS_INDEX['cursorHintString'], offhandSecondary: PS_INDEX['offhandSecondary']
   };
-  // cod4-demo: the player events of the weapon (the first-person view model): item pickup .. fire_weapon_mg42
+  // 3D viewer: the player events of the weapon (the first-person view model): item pickup .. fire_weapon_mg42
   // (reload, raise / put away, shots, rechamber, melee swipe / hit / miss, offhand) - every player
   const WEAP_EVENTS_FIRST = 9, WEAP_EVENTS_LAST = 38;
-  // cod4-demo: the player's animations (indices into the game's "multiplayer" anim tree, bit 0x200
+  // 3D viewer: the player's animations (indices into the game's "multiplayer" anim tree, bit 0x200
   // toggles on a restart of the same animation), entity state fields legsAnim / torsoAnim
   const E_LEGS = 51, E_TORSO = 52;
   // ... and what the game's angle controllers use (bg_animation_mp.cpp BG_PlayerAngles): the movement
@@ -72,7 +76,7 @@ C4.define('collect', function (C4) {
   // body / waist pitch; player entities only (the lerp union of a player)
   const E_LEAN = 21, E_MOVEDIR = 22, E_TORSOPITCH = 55, E_WAISTPITCH = 56;
   const CSI_TEAM = CS_INDEX['team'];
-  // cod4-demo: the character of a player = body model + attached models (head, gear), indices into the model config strings
+  // 3D viewer: the character of a player = body model + attached models (head, gear), indices into the model config strings
   const CSI_MODEL = CS_INDEX['modelindex'];
   const CSI_ATTACH = [0, 1, 2, 3, 4, 5].map(i => CS_INDEX['attachModelIndex[' + i + ']']);
   const R = v => Math.round(v * 10) / 10;
@@ -84,12 +88,57 @@ C4.define('collect', function (C4) {
     constructor() {
       this.t = []; this.x = []; this.y = []; this.z = []; this.yaw = []; this.pitch = []; this.flags = []; this.weapon = [];
       this.legs = []; this.torso = []; this.moveDir = []; this.lean = []; this.torsoPitch = []; this.waistPitch = [];
+      // the recorder's own rows only (doPlayerState): {row (index of the row), ct (its commandTime), frame (its archive frame or -1)}
+      this.cmd = null;
     }
+    /** (yaw / pitch in full precision: rounded to 0.1 degree a slow turn through a scope - 15 degrees of view - stepped
+     *  by up to 5 pixels at every snapshot) */
     push(t, x, y, z, yaw, pitch, flags, weapon, legs, torso, moveDir, lean, torsoPitch, waistPitch) {
       this.t.push(t); this.x.push(x); this.y.push(y); this.z.push(z);
       this.yaw.push(yaw); this.pitch.push(pitch); this.flags.push(flags); this.weapon.push(weapon);
       this.legs.push(legs | 0); this.torso.push(torso | 0);
       this.moveDir.push(moveDir | 0); this.lean.push(lean || 0); this.torsoPitch.push(torsoPitch || 0); this.waistPitch.push(waistPitch || 0);
+    }
+  }
+
+  /* 3D viewer: the recorder's client archive frames (demo record type 1, docs/findings.md): what his client predicted
+   * for the frame of each packet it sent - origin, velocity, view angles, bob cycle and movement direction under the
+   * command time of that frame (CG_PredictPlayerState -> CL_SetUserCmdOrigin, cgame_mp/cg_predict_mp.cpp:107; kept by
+   * CL_WritePacket -> CL_SavePredictedOriginForServerTime, client_mp/cl_input.cpp:254, cl_parse_mp.cpp:47-97). At
+   * cl_maxpackets 125 that is a frame every 8 ms - 100,000 and more per demo, so columns that grow instead of objects.
+   * A snapshot whose player state comes without origin and angles is completed from the frame of its commandTime
+   * (delta.js readDeltaPlayerState); build.js keeps the frames between two such snapshots as the recorder's own track. */
+  class ArchiveFrames {
+    constructor() {
+      this.n = 0;
+      this.ct = new Int32Array(0);
+      this.x = new Float32Array(0); this.y = new Float32Array(0); this.z = new Float32Array(0);
+      this.yaw = new Float32Array(0); this.pitch = new Float32Array(0); this.vz = new Float32Array(0);
+      this.bob = new Uint8Array(0); this.moveDir = new Int8Array(0);
+    }
+    add(fr) {
+      const i = this.n++;
+      if (i === this.ct.length) {
+        for (const k of ['ct', 'x', 'y', 'z', 'yaw', 'pitch', 'vz', 'bob', 'moveDir']) {
+          const a = new this[k].constructor(Math.max(4096, 2 * i));
+          a.set(this[k]);
+          this[k] = a;
+        }
+      }
+      this.ct[i] = fr.serverTime;
+      this.x[i] = fr.origin[0]; this.y[i] = fr.origin[1]; this.z[i] = fr.origin[2];
+      this.pitch[i] = fr.angles[0]; this.yaw[i] = fr.angles[1]; this.vz[i] = fr.velocity[2];
+      this.bob[i] = fr.bobCycle; this.moveDir[i] = fr.movementDir;
+    }
+    /** the frame a player state of command time ct with this origin was completed from: the newest one at or before ct
+     *  among the client's last 256 (CL_GetPredictedOriginForServerTime, cl_parse_mp.cpp:99-134) - its index, or -1
+     *  unless it is of exactly that time and origin */
+    find(ct, x, y, z) {
+      for (let i = this.n - 1; i >= 0 && i >= this.n - 256; i--) {
+        if (this.ct[i] > ct) continue;
+        return this.ct[i] === ct && this.x[i] === x && this.y[i] === y && this.z[i] === z ? i : -1;
+      }
+      return -1;
     }
   }
 
@@ -105,9 +154,9 @@ C4.define('collect', function (C4) {
       names: new Map(),             // client -> {name, clantag}
       nameHistory: [],              // {t, client, name, clantag, source}
       teamTimeline: [],             // {t, client, team}
-      modelTimeline: [],            // {t, client, model, attach: [model indices]} (cod4-demo)
-      corpses: [],                  // {num, client, t0, t1, x, y, z, yaw, legs, torso, states} player corpse entities (cod4-demo)
-      weaponModels: [],             // [t, client, weaponModel] on every change of a player's weapon model variant (cod4-demo)
+      modelTimeline: [],            // {t, client, model, attach: [model indices]} (3D viewer)
+      corpses: [],                  // {num, client, t0, t1, x, y, z, yaw, legs, torso, states} player corpse entities (3D viewer)
+      weaponModels: [],             // [t, client, weaponModel] on every change of a player's weapon model variant (3D viewer)
       slotEvents: [],               // {t, client, kind: 'connected'|'disconnected'}
       kills: [],
       tracks: new Map(),            // client -> PosTrack
@@ -122,34 +171,34 @@ C4.define('collect', function (C4) {
       // player state of the followed client whenever health / damage counter / client / pm type /
       // weapon changes: {t, client, health (stats[0]), damageEvent, damageYaw, damageCount, pmType, weapon}
       povStates: [],
-      // cod4-demo: the recorder's player state commandTime per snapshot [t, commandTime] - the seed of
+      // 3D viewer: the recorder's player state commandTime per snapshot [t, commandTime] - the seed of
       // the bullet spread the client guesses for other players' shots (CG_BulletEndpos)
       psCommandTimes: [],
-      // cod4-demo: the recorder's weapon per snapshot: [t, client, weapAnim, weaponstate, weaponTime,
+      // 3D viewer: the recorder's weapon per snapshot: [t, client, weapAnim, weaponstate, weaponTime,
       // weaponDelay, bobCycle, vx, vy, vz, groundEntityNum, pm_flags, weapFlags, weaponShotCount, weapon, offHandIndex]
       psWeapon: [],
       // ... and every player's weapon events [t, client, event, eventParm, weapon]
       weapEvents: [],
-      // cod4-demo: what the recorder's client fires its own shots with (DrawBulletImpacts for the
+      // 3D viewer: what the recorder's client fires its own shots with (DrawBulletImpacts for the
       // player state's client): [t, client, aimSpreadScale, fWeaponPosFrac, viewHeightCurrent, leanf,
       // perks, spreadOverride, spreadOverrideState] per snapshot
       psAim: [],
-      psHud: [],                    // cod4-demo: the recorder's HUD state per snapshot (see doPlayerState)
-      psHudRef: [],                 // cod4-demo: per psHud row its entry of hudStates
-      psObjRef: [],                 // cod4-demo: per psHud row its entry of objStates
-      objStates: [],                // cod4-demo: the compass objectives: [[x, y, z, icon, entNum, teamNum], ...]
-      hudElems: [],                 // cod4-demo: the distinct HUD elements (arrays by C4.delta.HUD_INDEX)
-      hudStates: [],                // cod4-demo: the element lists (indices into hudElems) in the game's order
-      psAmmo: [],                   // cod4-demo: [t, 0 ammo / 1 clip, slot, value] on every change
-      hitMarks: [],                 // cod4-demo: the scripts' hit marker HUD element on every change (see doHitMarks)
-      shocks: [],                   // cod4-demo: the followed client's shell shocks {client, start, duration, name}
+      psHud: [],                    // 3D viewer: the recorder's HUD state per snapshot (see doPlayerState)
+      psHudRef: [],                 // 3D viewer: per psHud row its entry of hudStates
+      psObjRef: [],                 // 3D viewer: per psHud row its entry of objStates
+      objStates: [],                // 3D viewer: the compass objectives: [[x, y, z, icon, entNum, teamNum], ...]
+      hudElems: [],                 // 3D viewer: the distinct HUD elements (arrays by C4.delta.HUD_INDEX)
+      hudStates: [],                // 3D viewer: the element lists (indices into hudElems) in the game's order
+      psAmmo: [],                   // 3D viewer: [t, 0 ammo / 1 clip, slot, value] on every change
+      hitMarks: [],                 // 3D viewer: the scripts' hit marker HUD element on every change (see doHitMarks)
+      shocks: [],                   // 3D viewer: the followed client's shell shocks {client, start, duration, name}
       hitsTaken: [],                // EV_BULLET_HIT_CLIENT_*: {t, victim, attacker, weapon}
-      // cod4-demo (the 3D view's effects): every bullet impact the POV received (EV_BULLET_HIT temp
+      // 3D viewer (the 3D view's effects): every bullet impact the POV received (EV_BULLET_HIT temp
       // entities): [t, x, y, z, normal (DirToByte), surface type, weapon, impact flags (un1), shooter], and
       // every scripted effect (EV_PLAY_FX): [t, x, y, z, pitch, yaw, roll, effect id (CS_EFFECT_NAMES + id)]
       impacts: [], playFx: [], scriptEnts: [],
-      items: [],                    // cod4-demo: the weapons lying on the ground (ET_ITEM), as scriptEnts
-      quakes: [],                   // cod4-demo: EV_EARTHQUAKE [t, x, y, z, scale, radius, duration ms]
+      items: [],                    // 3D viewer: the weapons lying on the ground (ET_ITEM), as scriptEnts
+      quakes: [],                   // 3D viewer: EV_EARTHQUAKE [t, x, y, z, scale, radius, duration ms]
       // the sounds (sound.js): player events [t, client, event, eventParm, weapon, quiet (specialty_quieter, POV
       // only)]; the other entities' sound events (sound alias, grenade bounce) [t, entity, event, eventParm,
       // weapon, x, y, z, surfType]; looping entity sounds {num, index (CS_SOUNDALIASES + index), t0, t1, x, y, z}
@@ -166,7 +215,8 @@ C4.define('collect', function (C4) {
       psEye: new Map(),
       // the bomb as the POV sees it: change points {t, obj, site, ent} (doBomb)
       bombObs: [],
-      firstArchive: null
+      firstArchive: null,
+      archive: new ArchiveFrames()   // 3D viewer: the recorder's client frames (see ArchiveFrames)
     };
     let prevClip = null, prevClipClient = -1;
     let bombEntNow = null;          // bomb model of the current snapshot (doEntities -> doBomb)
@@ -178,7 +228,7 @@ C4.define('collect', function (C4) {
       if (isSndPlayerEvent(ev)) c.sndEvents.push([t, cl, ev, parm | 0, weapon | 0, quiet ? 1 : 0]);
       if (ev >= WEAP_EVENTS_FIRST && ev <= WEAP_EVENTS_LAST) c.weapEvents.push([t, cl, ev, parm | 0, weapon | 0]);
     };
-    const loopRec = new Map();           // entity number -> current loop sound record (cod4-demo)
+    const loopRec = new Map();           // entity number -> current loop sound record (3D viewer)
     let prevPsSeq = null, prevPsEvClient = -1;
     const bigCs = new BigConfigString();
     let prevEntities = new Map();
@@ -188,6 +238,7 @@ C4.define('collect', function (C4) {
     const lastWeapon = new Map();   // client -> [t, weapon]
     const lastPos = new Map();      // client -> [t, x, y, z]
     let lastPsClient = -1;
+    let recorder = -1;              // the recording client's number (of the current map load)
 
     const track = cl => { let t = c.tracks.get(cl); if (!t) c.tracks.set(cl, t = new PosTrack()); return t; };
 
@@ -207,9 +258,10 @@ C4.define('collect', function (C4) {
 
     const visitor = {
       onProtocol(p) { c.protocol = p.protocol; },
-      onArchive(fr) { if (c.firstArchive === null) c.firstArchive = fr.serverTime; },
+      onArchive(fr) { if (c.firstArchive === null) c.firstArchive = fr.serverTime; c.archive.add(fr); },
       onGamestate(gs) {
         if (!c.gamestate) c.gamestate = gs;
+        recorder = gs.clientNum;
         // every gamestate with its time (null = start of the recording): a map change loads new
         // configstrings, e.g. another weapon list (weapon indices are assigned per map load)
         c.gamestates.push({ t: gs.serverTime || null, configstrings: new Map(gs.configstrings) });
@@ -306,7 +358,7 @@ C4.define('collect', function (C4) {
       }
     }
 
-    // cod4-demo (the hit marker): the scripts' damage feedback HUD element (_damagefeedback.gsc - stock and Promod: a
+    // 3D viewer (the hit marker): the scripts' damage feedback HUD element (_damagefeedback.gsc - stock and Promod: a
     // material element "damage_feedback", archived, its alpha set to 1 and faded out on every hit) - its state on
     // every change: {t, client, slot, fadeStart, fadeTime, color, fromColor (RGBA packed), x, y, w, h, alignOrg,
     // alignScreen, scaleStart, scaleTime, fromW, fromH}
@@ -337,7 +389,7 @@ C4.define('collect', function (C4) {
       }
     }
 
-    // cod4-demo (the server's HUD): the player state's elements on every change - the distinct elements once, a state a
+    // 3D viewer (the server's HUD): the player state's elements on every change - the distinct elements once, a state a
     // list of them (GetSortedHudElems: the current ones, then the archived, each up to the first free slot). The
     // world's waypoints (13) are kept for hud.js too
     const hudIds = new Map(), hudSlots = [[], []];
@@ -361,7 +413,7 @@ C4.define('collect', function (C4) {
       return c.hudStates.length - 1;
     }
 
-    // cod4-demo (the HUD's objectives): the active ones of the player state on every change (OBJST_ACTIVE, OBJST_CURRENT)
+    // 3D viewer (the HUD's objectives): the active ones of the player state on every change (OBJST_ACTIVE, OBJST_CURRENT)
     let objLast = null;
     function doObjState(ps) {
       const list = [];
@@ -376,7 +428,7 @@ C4.define('collect', function (C4) {
     function doPlayerState(snap, t) {
       const f = snap.ps.fields;
       c.psCommandTimes.push(t, f[PSI.commandTime] | 0);
-      // cod4-demo (the first-person HUD): health, max health, the player under the crosshair (stats 0 / 2 / 3),
+      // 3D viewer (the first-person HUD): health, max health, the player under the crosshair (stats 0 / 2 / 3),
       // the damage state, flinch, cursor hint, the special grenade equipped; the ammo / clip slots that changed
       const S = snap.ps.stats;
       c.psHud.push(t, f[PSI.client], S[0] | 0, S[2] | 0, S[3] | 0, f[PSI.damageEvent] | 0, f[PSI.damageYaw] | 0, f[PSI.damagePitch] | 0,
@@ -448,15 +500,25 @@ C4.define('collect', function (C4) {
       // the player state keeps the prone body / waist pitch after standing up; the entity state of
       // the game carries them only while prone, in -180 .. 180 (BG_PlayerStateToEntityState)
       const pronePitch = v => (ef & K.EF.PRONE) ? R(((v % 360) + 540) % 360 - 180) : 0;
-      track(client).push(t, R(x), R(y), R(z), R(u2f(f[PSI.yaw])), R(u2f(f[PSI.pitch])), flags, w, f[PSI.legsAnim], f[PSI.torsoAnim],
+      const tr = track(client);
+      if (client === recorder) {
+        // 3D viewer (the recorder's own track, build.js recorderTrack): this row is his state at the player state's
+        // commandTime, not at the snapshot's time - the command time, and the client frame the state was completed
+        // from when the server left origin and angles to the client (it does while the client's prediction was right:
+        // MSG_WriteDeltaPlayerstate, qcommon/sv_msg_write_mp.cpp:2233-2242)
+        const ct = f[PSI.commandTime] | 0, m = tr.cmd || (tr.cmd = { row: [], ct: [], frame: [] });
+        m.row.push(tr.t.length); m.ct.push(ct);
+        m.frame.push(snap.ps.originFromArchive ? c.archive.find(ct, x, y, z) : -1);
+      }
+      tr.push(t, R(x), R(y), R(z), u2f(f[PSI.yaw]), u2f(f[PSI.pitch]), flags, w, f[PSI.legsAnim], f[PSI.torsoAnim],
         f[PSI.moveDir] | 0, u2f(f[PSI.lean]), pronePitch(u2f(f[PSI.torsoPitch])), pronePitch(u2f(f[PSI.waistPitch])));
       lastWeapon.set(client, [t, w]);
       lastPos.set(client, [t, x, y, z]);
     }
 
-    const corpseRec = new Map();         // corpse entity number -> current record (cod4-demo)
-    const lastWeaponModel = new Map();   // client -> its last weaponModel (cod4-demo)
-    // cod4-demo: the map's script entities (script models / brush models, turrets, helicopters, planes,
+    const corpseRec = new Map();         // corpse entity number -> current record (3D viewer)
+    const lastWeaponModel = new Map();   // client -> its last weaponModel (3D viewer)
+    // 3D viewer: the map's script entities (script models / brush models, turrets, helicopters, planes,
     // vehicles): one record per appearance with every change of model, trajectory, angles, flags and solid
     const SCRIPT_TYPES = new Set([0, 6, 11, 12, 13, 14, 15, 16]);
     const scriptRec = new Map();
@@ -483,7 +545,7 @@ C4.define('collect', function (C4) {
       const last = rec.states[rec.states.length - 1];
       for (let i = 1; i < s2.length; i++) if (last[i] !== s2[i]) { rec.states.push(s2); return; }
     }
-    // cod4-demo: a dropped weapon (CG_Item: index = weapon + 128 x world model; EF 0x20 = not drawn): one
+    // 3D viewer: a dropped weapon (CG_Item: index = weapon + 128 x world model; EF 0x20 = not drawn): one
     // record per appearance, a state [t, index, pos trType, trTime, base xyz, delta xyz, angles xyz, eFlags]
     // on every change
     const itemRec = new Map();
@@ -552,7 +614,7 @@ C4.define('collect', function (C4) {
           if (ef & K.EF.DEAD) flags |= PF.DEAD;
           const x = u2f(st[E_POS]), y = u2f(st[E_POS + 1]), z = u2f(st[E_POS + 2]);
           const w = st[E_WEAPON];
-          track(num).push(t, R(x), R(y), R(z), R(u2f(st[E_APOS + 1])), R(u2f(st[E_APOS])), flags, w, st[E_LEGS], st[E_TORSO],
+          track(num).push(t, R(x), R(y), R(z), u2f(st[E_APOS + 1]), u2f(st[E_APOS]), flags, w, st[E_LEGS], st[E_TORSO],
             st[E_MOVEDIR] | 0, u2f(st[E_LEAN]), R(u2f(st[E_TORSOPITCH])), R(u2f(st[E_WAISTPITCH])));
           lastWeapon.set(num, [t, w]);
           const wm = st[E_WEAPONMODEL] | 0;
@@ -633,7 +695,7 @@ C4.define('collect', function (C4) {
       } else if (ev === EV_SOUND_ALIAS || ev === EV_SOUND_ALIAS_AS_MASTER || ev === K.EV.GRENADE_BOUNCE) {
         sndEntEvent(t, num, st, ev, st[E_EVENTPARM]);
       } else if (ev === K.EV.EARTHQUAKE) {
-        // cod4-demo: a script's earthquake() (CG_StartShakeCamera): lerp.u.earthquake {scale, radius, duration}
+        // 3D viewer: a script's earthquake() (CG_StartShakeCamera): lerp.u.earthquake {scale, radius, duration}
         c.quakes.push([t, R(u2f(st[E_POS])), R(u2f(st[E_POS + 1])), R(u2f(st[E_POS + 2])), u2f(st[E_U0]), u2f(st[E_U0 + 1]), st[E_U0 + 2] | 0]);
       } else if (ev === K.EV.PLAY_FX) {
         c.playFx.push([t, R(u2f(st[E_POS])), R(u2f(st[E_POS + 1])), R(u2f(st[E_POS + 2])),
@@ -655,7 +717,7 @@ C4.define('collect', function (C4) {
       }
       if (ev === K.EV.BULLET_HIT && st[E_SURFTYPE] === SURF_FLESH && c.gamestate && st[E_OTHER] === c.gamestate.clientNum) {
         // a bullet of the POV hit a player (MP damage code, sent to everyone but the victim):
-        // otherEntityNum = shooter, un1 bit 0 = head, bit 1 = the hit killed (docs/ANALYSIS.md 3.9).
+        // otherEntityNum = shooter, un1 bit 0 = head, bit 1 = the hit killed (the 2D viewer's ANALYSIS.md 3.9).
         // The victim is not transmitted: the nearest other player to the impact (position <= 200 ms old)
         const x = u2f(st[E_POS]), y = u2f(st[E_POS + 1]), z = u2f(st[E_POS + 2]);
         let victim = null, best = IMPACT_VICTIM_DIST;
@@ -674,7 +736,7 @@ C4.define('collect', function (C4) {
       const weapon = st[E_WEAPON];
       const key = num + ':' + launch + ':' + weapon;
       let g = c.grenades.get(key);
-      // (cod4-demo: + the spin - apos trType, trTime, base pitch / yaw / roll, delta: G_FireGrenade's TR_LINEAR)
+      // (3D viewer: + the spin - apos trType, trTime, base pitch / yaw / roll, delta: G_FireGrenade's TR_LINEAR)
       const seg = [st[E_POS_TRTIME] | 0, st[E_POS_TRTYPE],
         R(u2f(st[E_POS])), R(u2f(st[E_POS + 1])), R(u2f(st[E_POS + 2])),
         R(u2f(st[E_VEL])), R(u2f(st[E_VEL + 1])), R(u2f(st[E_VEL + 2])),
@@ -693,7 +755,7 @@ C4.define('collect', function (C4) {
 
     function onDetonation(t, num, st, ev, parm) {
       const pos = [R(u2f(st[E_POS])), R(u2f(st[E_POS + 1])), R(u2f(st[E_POS + 2]))];
-      // cod4-demo: the surface hit and its normal (eventParm: DirToByte) choose the explosion's effect;
+      // 3D viewer: the surface hit and its normal (eventParm: DirToByte) choose the explosion's effect;
       // a smoke grenade's cloud starts at customExplode.startTime (lerp union word 0, server time)
       const det = { t, x: pos[0], y: pos[1], z: pos[2], event: ev, weapon: st[E_WEAPON], surf: st[E_SURFTYPE], dir: parm | 0,
         start: ev === K.EV.CUSTOM_EXPLODE || ev === K.EV.CUSTOM_EXPLODE_NOMARKS ? st[E_U0] | 0 : null };

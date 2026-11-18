@@ -50,6 +50,14 @@ export { isPromod };
 
 const GUN_OFFSET = new THREE.Vector3(-CG_GUN_Y, CG_GUN_Z, -CG_GUN_X);
 
+/** A rig's root in the view model's scene. three.js brings the matrices of hidden objects up to date as well: every bone of
+ *  every weapon the player has held so far, in each frame and for each tag asked for (tagFrame). A hidden rig is left as
+ *  it is; shown again, it is computed in full (three.js composes a shown object's own matrix on every update, and with it
+ *  everything below). */
+class RigGroup extends THREE.Group {
+  updateMatrixWorld(force) { if (this.visible) super.updateMatrixWorld(force); }
+}
+
 export class ViewModel {
   /** library: the CharacterLibrary (models, viewmodels.json, the animation files) */
   constructor(library) {
@@ -109,6 +117,15 @@ export class ViewModel {
   setLighting(grid, probes) {
     this.grid = grid || null; this.probes = probes || null;
     this.lg = this.grid ? objectLighting() : null;
+    // the rigs built before this (a view model can load before the map's light grid): their materials again - they kept
+    // the plain scene-lit ones, darker than the game's lighting, for the whole demo, depending on which arrived first
+    this.root.traverse(o => {
+      const model = o.userData.viewModel;
+      if (!model) return;
+      if (o.material !== model.mats) for (const m of o.material) m.dispose();
+      o.material = this.materials(model);
+    });
+    this.changed();
   }
   /** the scene lights for 'Simple' lighting (copies, kept in step at each render) */
   setSceneLights(hemi, sun) {
@@ -257,13 +274,14 @@ export class ViewModel {
     const bones = model.bones.map((b, i) => { const bone = new THREE.Bone(); bone.name = b.name; bone.position.copy(local[i].p); bone.quaternion.copy(local[i].q); return bone; });
     model.bones.forEach((b, i) => { if (b.parent >= 0) bones[b.parent].add(bones[i]); });
     const mesh = new THREE.SkinnedMesh(model.geo, this.materials(model));
+    mesh.userData.viewModel = model;                 // (setLighting: its materials again)
     mesh.bind(new THREE.Skeleton(bones, model.inverses), IDENTITY);
     mesh.frustumCulled = false;
     return { mesh, bones, roots: bones.filter((b, i) => model.bones[i].parent < 0) };
   }
 
   build(gun, hands, knife, hide) {
-    const group = new THREE.Group();
+    const group = new RigGroup();
     group.name = 'viewmodel ' + gun.name;
     group.visible = false;
     // every bone of the rig: the bone, its rest (bind) local pose and the skeleton's own translation
@@ -399,6 +417,7 @@ export class ViewModel {
     this.fallbacks.set(name, undefined);
     this.library.load(name).then(m => {
       const mesh = new THREE.Mesh(m.geo, this.materials(m));
+      mesh.userData.viewModel = m;
       mesh.name = 'viewmodel fallback ' + name;
       mesh.frustumCulled = false;
       mesh.visible = false;

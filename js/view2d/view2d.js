@@ -1,6 +1,6 @@
-/* 2D view: top-down replay on the compass image (cod4-demo's map tab, drawn from the shared
- * Match + Replay state). Renderer, heatmap, heat panel and video export are cod4-demo's
- * modules (js/c4/ui/map). */
+/* 2D view: top-down replay on the compass image (the map tab of the 2D viewer this project started
+ * from, drawn from the shared Match + Replay state). Renderer, heatmap, heat panel and video export
+ * are that viewer's modules (js/c4/ui/map). */
 import '../c4/ui/killfeed.js';                     // C4.killfeed (the dropped weapons' icons)
 import { InfoHint, fadeHint } from '../app/infoHint.js';
 import { fetchRetry, loadImage } from '../app/retry.js';
@@ -268,7 +268,7 @@ export class View2D {
     this.R.invalidate();
   }
 
-  /* ---------- video export (cod4-demo's exportVideo.js) ---------- */
+  /* ---------- video export (js/c4/ui/map/exportVideo.js) ---------- */
   exportVideo() {
     const RP = this.R, view = this;
     const state = {

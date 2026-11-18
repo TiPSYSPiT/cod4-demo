@@ -44,7 +44,7 @@ C4.define('events', function (C4) {
     return out;
   }
   /**
-   * THE bomb position over time (Search & Destroy; docs/ANALYSIS.md 3.11) - DemoData.bombTrack.
+   * THE bomb position over time (Search & Destroy; the 2D viewer's ANALYSIS.md 3.11) - DemoData.bombTrack.
    * Sources, in this order:
    *   1. the accepted plant / defuse events of the round (bombEvents + the S&D rule of rounds.js)
    *      and the explosion (round won by "Bomb exploded", at the round end)

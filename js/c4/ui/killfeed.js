@@ -111,8 +111,9 @@ class Feed {
     return { attacker: own ? '' : '^' + this.code(team(k.attacker, k.attackerTeam), viewer) + name(k.attacker) + '^7 ',
       icon: C4.weapons.killIcons(k).game, victim: ' ^' + this.code(team(k.victim, k.victimTeam), viewer) + name(k.victim) };
   }
-  /** the window into g at t: w x h device pixels (the safe area, its corner at the origin); pov: the client seen; assets: ready() */
-  draw(g, t, { w, h, pov, assets }) {
+  /** the window into g at t: h = the height of the safe area in device pixels (its corner at the origin; the lines start
+   *  at its left edge); pov: the client seen; assets: ready() */
+  draw(g, t, { h, pov, assets }) {
     const T = assets && assets.txt;
     if (!T) return;
     const W = WINDOWS[0], s = h / 480, charHeight = Math.round(W.textScale * 48), scale = charHeight / 48, real = W.textScale * s;

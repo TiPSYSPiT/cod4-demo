@@ -14,7 +14,7 @@
     return node;
   }
 
-  const FINAL_KEY = 'cod4demo3d.showFinalScore';
+  const FINAL_KEY = 'cod4demo.showFinalScore';
   let live = null;                   // the score card's live parts (render -> update)
 
   const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };

@@ -1,16 +1,40 @@
 /* Props (static models) of an exported map: real model geometry (props.json format 2, written by
  * tools/export/props_export.py) drawn as one InstancedMesh per model - the geometry of a model is
  * shared by all its placements - with one material per surface. Models without geometry, and
- * the "Boxes" mode, use see-through boxes of the model bounds. Modes: off | boxes | high | low. */
+ * the "Boxes" mode, use see-through boxes of the model bounds. Modes: off | boxes | high | low.
+ *
+ * The frame draws only the placements that can be in its picture (cull): a model's placements lie all over the map, and
+ * three.js draws an InstancedMesh whole or not at all - two thirds of the props' triangles went to the graphics card for
+ * places behind and beside the view. The placements of a model are drawn in their order, as before, the ones surely outside
+ * the camera's frustum left out; the shadow maps of the static casters are rendered with all of them (uncull).
+ *
+ * The map's dynamic entities (dynents.json, tools/export/dynents_export.py: the clip map's DynEntityDef list - bottles, cans,
+ * cinder blocks, crates, tyres the client pushes around with physics when they are shot) are a second placement list in the
+ * same form and go through the same machinery: one InstancedMesh per model and LOD, the same cull, the same shadow layer, the
+ * Props mode. A demo does not record their motion (it is the client's own physics), so each is drawn where the map places it -
+ * where the game has it until something hits it (DynEntCl_InitEntities copies the def's pose; a physics body is made only by
+ * an impact: DynEntCl_DynEntImpactEvent). What the game does differently from a static model, and this does too:
+ *  - the LOD is picked among all of the model's LODs by the distance from the eye to the entity's origin (R_SkinXModel:
+ *    R_GetBaseLodDist(pose.origin), XModelGetLodForDist), none beyond the last one's distance - the entity is not drawn there;
+ *  - light grid and reflection probe are taken at the origin (R_AllocModelLighting_PrimaryLight, R_CalcReflectionProbeIndex),
+ *    not at the bounds' centre.
+ * They cast sun shadows like the static models (R_AddAllSceneEntSurfacesRangeSunShadow) and are in no collision, trace or
+ * analysis: only the client's own effect traces touch them in the game. */
 import * as THREE from 'three';
 import { gridLit, setInstanceLighting, materialShading, lightingAtlas } from './lighting.js';
 import { blendOptions, coverageOptions } from './blend.js';
 import { matInfo } from './matinfo.js';
-import { fetchData, fetchBinary, checkedView } from './data.js';
+import { fetchData, fetchJSON, fetchBinary, checkedView, dataListed } from './data.js';
 
 const PROP_GAIN = 1.25;
 const FOLIAGE = /foliage|grass|bush|shrub|tree|plant|leaf|leaves|vine|weed|flower|ivy|hedge|reed|fern/i;
 const SECTION_TYPES = { position: Float32Array, normal: Int8Array, uv: Float32Array, index: Uint16Array, probe: Uint8Array, color: Uint8Array };
+// cull: the placements kept are those that can show while the camera has turned less than CULL_TURN (radians) and moved less
+// than CULL_MOVE (units) since they were picked, with the same projection - then they are picked anew
+const CULL_TURN = 0.14, CULL_MOVE = 40;
+// the dynamic entities' LOD distance is the eye's distance times the view's zoom: tan(fov_y / 2) x this (R_UpdateLodParms
+// invFovScale; r_lodScaleRigid 1 and r_lodBiasRigid 0, the game's defaults)
+const DYN_LOD_ZOOM = 2.118673086166382;
 
 /** placement matrix of instance i: world = origin + scale * (x*forward + y*left + z*up) */
 function placement(buf, o, out) {
@@ -79,19 +103,85 @@ export function propCollision(pj, inst, coll) {
   return { positions: pos, surface: sf };
 }
 
+const CULL_M = new THREE.Matrix4();
+
+/** per placement of `list` (indexes into the instances `inst`, stride S) the sphere around the model's geometry there:
+ *  [x, y, z, radius] each. P: the vertex positions, lods: the model's LODs that are drawn ({vertexStart, vertexCount}) */
+function placementSpheres(P, lods, inst, list, S) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const lod of lods) {
+    for (let v = lod.vertexStart * 3, e = (lod.vertexStart + lod.vertexCount) * 3; v < e; v += 3) {
+      const x = P[v], y = P[v + 1], z = P[v + 2];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+  }
+  const out = new Float32Array(list.length * 4);
+  if (!(x1 >= x0)) return out.fill(Infinity);          // (no vertex, or a number that is none: never left out)
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  let far = 0;
+  for (const lod of lods) {
+    for (let v = lod.vertexStart * 3, e = (lod.vertexStart + lod.vertexCount) * 3; v < e; v += 3) {
+      const d = (P[v] - cx) * (P[v] - cx) + (P[v + 1] - cy) * (P[v + 1] - cy) + (P[v + 2] - cz) * (P[v + 2] - cz);
+      if (d > far) far = d;
+    }
+  }
+  far = Math.sqrt(far);
+  list.forEach((i, k) => {
+    const o = i * S, s = inst[o + 13];
+    // the matrix' columns (placement): the model's axes times the scale
+    const ax = inst[o + 4] * s, ay = inst[o + 5] * s, az = inst[o + 6] * s, bx = inst[o + 7] * s, by = inst[o + 8] * s, bz = inst[o + 9] * s;
+    const gx = inst[o + 10] * s, gy = inst[o + 11] * s, gz = inst[o + 12] * s;
+    // the largest stretch is at most the square root of the sum of all squares (which is exact for one axis alone)
+    const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz), lg = Math.hypot(gx, gy, gz);
+    const square = Math.abs(ax * bx + ay * by + az * bz) < 1e-4 * la * lb && Math.abs(ax * gx + ay * gy + az * gz) < 1e-4 * la * lg && Math.abs(bx * gx + by * gy + bz * gz) < 1e-4 * lb * lg;
+    const stretch = square ? Math.max(la, lb, lg) * 1.001 : Math.hypot(la, lb, lg);
+    const x = inst[o + 1] + cx * ax + cy * bx + cz * gx, y = inst[o + 2] + cx * ay + cy * by + cz * gy, z = inst[o + 3] + cx * az + cy * bz + cz * gz;
+    out[k * 4] = x; out[k * 4 + 1] = y; out[k * 4 + 2] = z;
+    out[k * 4 + 3] = far * stretch * 1.001 + 1 + 1e-4 * (Math.abs(x) + Math.abs(y) + Math.abs(z));
+  });
+  return out;
+}
+
 export class Props {
   /** -> Props or null when the map has no props.json */
-  static async load(dir, texture, lightGrid) {
+  static async load(dir, texture, lightGrid, probes = null) {
+    const files = await Props.fetch(dir);
+    return files ? Props.build(files, texture, lightGrid, probes) : null;
+  }
+
+  /** the map's prop files; they need neither the textures nor the light grid, so mapLoader.js fetchMapFiles asks for them
+   *  beside the world's -> {pj: props.json, bin: props.bin, coll: props_coll.bin or null, dyn: the dynamic entities' files
+   *  {pj: dynents.json, bin: dynents.bin} or null}, or null without props */
+  static async fetch(dir) {
+    const dynFiles = Props.fetchDyn(dir);                   // (beside the props' own files, not after them)
     const r = await fetchData(dir + 'props.json').catch(err => (/HTTP 404/.test(err.message) ? null : Promise.reject(err)));
     if (!r) return null;                                    // (a map without props)
     const pj = await r.json();
     if (!pj.instanceCount) return null;
     // props.bin's length: the end of its last section (checked on arrival, data.js)
     const expected = pj.sections ? Math.max(...Object.values(pj.sections).map(x => x.offset + x.length)) : 0;
-    const [bin, coll] = await Promise.all([fetchBinary(dir + pj.file, { expected }),
-      pj.collision ? fetchBinary(dir + pj.collision.file).catch(err => { console.warn('prop collision:', err.message); return null; }) : null]);
-    const props = new Props(pj, bin, texture, lightGrid);
-    props.collisionData = coll;
+    const [bin, coll, dyn] = await Promise.all([fetchBinary(dir + pj.file, { expected }),
+      pj.collision ? fetchBinary(dir + pj.collision.file).catch(err => { console.warn('prop collision:', err.message); return null; }) : null,
+      dynFiles]);
+    return { pj, bin, coll, dyn };
+  }
+
+  /** the map's dynamic entities (dynents.json + dynents.bin) -> {pj, bin} or null: a map without any, an export from before
+   *  they were written (not in the manifest: not asked for), or files that fail to load (the props are drawn without them) */
+  static async fetchDyn(dir) {
+    try {
+      if (!(await dataListed(dir + 'dynents.json'))) return null;
+      const pj = await fetchJSON(dir + 'dynents.json');
+      if (!pj.instanceCount || !pj.sections) return null;
+      const expected = Math.max(...Object.values(pj.sections).map(x => x.offset + x.length));
+      return { pj, bin: await fetchBinary(dir + pj.file, { expected }) };
+    } catch (err) { console.warn('dynamic entities not loaded:', err.message); return null; }
+  }
+
+  /** files: Props.fetch() -> Props. probes: the map's ProbeSet (lighting.js) or null - the dynamic entities' reflection probes */
+  static build(files, texture, lightGrid, probes = null) {
+    const props = new Props(files.pj, files.bin, texture, lightGrid, files.dyn || null, probes);
+    props.collisionData = files.coll;
     return props;
   }
 
@@ -130,9 +220,9 @@ export class Props {
   }
 
   /** lightGrid: the map's LightGrid (lighting.js) - props are then lit like in the game (per placement
-   *  at the centre of its bounds), else by the scene lights */
-  constructor(pj, bin, texture, lightGrid) {
-    const t0 = performance.now();
+   *  at the centre of its bounds), else by the scene lights. dyn: the dynamic entities' files {pj: dynents.json, bin} or
+   *  null; probes: the map's ProbeSet or null (the reflection probe of each dynamic entity) */
+  constructor(pj, bin, texture, lightGrid, dyn = null, probes = null) {
     this.pj = pj;
     this.group = new THREE.Group();
     this.group.name = 'props';
@@ -145,14 +235,19 @@ export class Props {
     const byModel = pj.models.map(() => []);
     for (let i = 0; i < pj.instanceCount; i++) byModel[inst[i * S]].push(i);
     const M = new THREE.Matrix4();
-    this.counts = { high: { tris: 0, draws: 0 }, low: { tris: 0, draws: 0 }, boxes: { tris: 0, draws: 0 } };
+    this.counts = { high: { tris: 0 }, low: { tris: 0 }, boxes: { tris: 0 } };
 
-    // real models
-    this.high = new THREE.Group(); this.low = new THREE.Group();
+    // real models (mid: the LODs between a dynamic entity's first and last - drawn in the "high" mode only)
+    this.high = new THREE.Group(); this.low = new THREE.Group(); this.mid = new THREE.Group();
     const entries = pj.materials || [];
     const probeOf = sec.probe ? checkedView(Uint8Array, bin, sec.probe.offset, sec.probe.length, pj.file + ' probe') : null;
     // the game's lighting per placement: the light grid at the centre of its bounds
     const lighting = lightGrid ? new Map() : null;
+    const lightAt = (x, y, z) => {
+      const out = {};
+      if (!lightGrid.sample(x, y, z, out)) { out.cube = new Float32Array(18).fill(0.5); out.sun = 1; this.unlit = (this.unlit || 0) + 1; }
+      return out;
+    };
     const placeLight = i => {
       if (lighting.has(i)) return lighting.get(i);
       const m = pj.models[inst[i * S]], o = i * S, s = inst[o + 13];
@@ -163,21 +258,84 @@ export class Props {
         y += c[0] * inst[o + 5] + c[1] * inst[o + 8] + c[2] * inst[o + 11];
         z += c[0] * inst[o + 6] + c[1] * inst[o + 9] + c[2] * inst[o + 12];
       }
-      const out = {};
-      if (!lightGrid.sample(x, y, z, out)) { out.cube = new Float32Array(18).fill(0.5); out.sun = 1; this.unlit = (this.unlit || 0) + 1; }
+      const out = lightAt(x, y, z);
       lighting.set(i, out);
       return out;
     };
+    // the dynamic entities: their own placements, models and materials (the props' layout)
+    const D = dyn && dyn.pj && dyn.pj.instanceCount && dyn.pj.sections ? dyn.pj : null;
+    const dsec = D ? D.sections : null, DS = D ? D.stride : 0;
+    const dinst = D ? checkedView(Float32Array, dyn.bin, dsec.instances.offset, dsec.instances.length / 4, D.file + ' instances') : null;
+    // (kept for tools and the map's audit: dynents.json, the placements, DynEntityDef.type per placement - 1 clutter, 2 destruct)
+    this.dyn = D ? { pj: D, inst: dinst, type: dsec.type ? checkedView(Uint8Array, dyn.bin, dsec.type.offset, dsec.type.length, D.file + ' type') : null } : null;
+    this.dynCount = D ? D.instanceCount : 0;
     // with the game's lighting: the light grid's block of every placement in one 3D texture (lighting.js
-    // lightingAtlas), the normal / specular / detail maps, the reflection probe of each placement
+    // lightingAtlas), the normal / specular / detail maps, the reflection probe of each placement. The dynamic entities'
+    // blocks - the light grid at each entity's origin (R_AllocModelLighting_PrimaryLight) - are a texture of their own: the
+    // props' one keeps its size, which the shader reads it by, so not one pixel of a prop changes with the entities
     const samples = lightGrid ? Array.from({ length: pj.instanceCount }, (_, i) => placeLight(i)) : null;
     const atlas = samples ? lightingAtlas(samples) : null;
+    const dsamples = lightGrid && D ? Array.from({ length: D.instanceCount }, (_, i) => lightAt(dinst[i * DS + 1], dinst[i * DS + 2], dinst[i * DS + 3])) : null;
+    const datlas = dsamples ? lightingAtlas(dsamples) : null;
     const colors = !!(pj.sections && pj.sections.color && pj.sections.color.length);
     const mats = entries.map(m => lightGrid ? gridLit(propMaterial(m, texture, true, colors), null, materialShading(m, texture), atlas) : propMaterial(m, texture, false, colors));
     const noMat = lightGrid ? gridLit(propMaterial(null, null, true), null, null, atlas) : propMaterial(null, null, false);
     const surfaceMat = k => k < 0 ? noMat : mats[k];
     const fallback = [];
     this.texture = texture; this.entries = entries;
+    // one model's placements as instanced meshes, one per LOD of lodSets ([LOD, group, the mode's triangle counter - the
+    // props' only]): geometry views
+    // into the file's arrays A, the placements `list` of the instances `from` (stride st), each lit by its block of the
+    // light texture `lit` ({atlas, samples} or null) and the reflection probe probe(i). dynamic: the entity rule for the LOD
+    // pick (updateLods) -> the model's record
+    const addModel = (model, list, lodSets, A, from, st, lit, probe, surfMat, dynamic) => {
+      const { P, N, U, I, C } = A;
+      const rec = { list, meshes: [], dist: lodSets.map(([lod]) => (lod.dist > 0 ? lod.dist : Infinity)), single: model.lods.length < 2, dyn: dynamic };
+      for (const [lod, target, count] of lodSets) {
+        const geo = new THREE.BufferGeometry();
+        const v0 = lod.vertexStart, n = lod.vertexCount;
+        geo.setAttribute('position', new THREE.BufferAttribute(P.subarray(v0 * 3, (v0 + n) * 3), 3));
+        geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(N.subarray(v0 * 4, (v0 + n) * 4), 4), 3, 0, true));
+        geo.setAttribute('uv', new THREE.BufferAttribute(U.subarray(v0 * 2, (v0 + n) * 2), 2));
+        if (C) geo.setAttribute('color', new THREE.BufferAttribute(C.subarray(v0 * 4, (v0 + n) * 4), 4, true));
+        geo.setIndex(new THREE.BufferAttribute(I.subarray(lod.indexStart, lod.indexStart + lod.indexCount), 1));
+        if (lit) setInstanceLighting(geo, lit.atlas, list, lit.samples, probe && list.map(probe));
+        const surfMats = [];
+        lod.surfaces.forEach((s, k) => { geo.addGroup(s.indexStart, s.indexCount, k); surfMats.push(surfMat(s.material)); });
+        const mesh = new THREE.InstancedMesh(geo, surfMats, list.length);
+        mesh.name = model.name;
+        list.forEach((i, k) => mesh.setMatrixAt(k, placement(from, i * st, M)));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();                       // over all placements, for culling
+        mesh.userData.model = model.name;
+        if (dynamic) mesh.userData.dynEnt = true;
+        // (the full order kept: the LOD pick repacks the instances - matrices and lighting - per frame it changes)
+        mesh.userData.full = { matrix: mesh.instanceMatrix.array.slice(),
+          block: geo.attributes.lgBlock ? geo.attributes.lgBlock.array.slice() : null, info: geo.attributes.lgInfo ? geo.attributes.lgInfo.array.slice() : null };
+        rec.meshes.push(mesh);
+        target.add(mesh);
+        if (count) count.tris += list.length * lod.indexCount / 3;
+      }
+      // a sphere around each placement's geometry (world: x, y, z, radius), for cull: the model's vertices of the drawn LODs
+      // (their box's centre, the farthest vertex from it), placed by the placement's matrix - the radius times the
+      // matrix' largest stretch, a little more for the rounding of the 32-bit numbers the graphics card works with
+      rec.sphere = placementSpheres(P, lodSets.map(([lod]) => lod), from, list, st);
+      rec.sets = rec.meshes.map(() => []);                  // per mesh: the placements of the LOD pick (pack)
+      rec.drawn = rec.meshes.map(() => null);               // per mesh: the placements in the mesh's buffers now
+      // the point the LOD distance is measured to (world): a prop's bounds centre, a dynamic entity's origin
+      rec.centre = new Float32Array(list.length * 3);
+      list.forEach((i, k) => {
+        const o = i * st, sc = from[o + 13], c = model.mins && !dynamic ? [0, 1, 2].map(q => (model.mins[q] + model.maxs[q]) / 2 * sc) : [0, 0, 0];
+        rec.centre[k * 3] = from[o + 1] + c[0] * from[o + 4] + c[1] * from[o + 7] + c[2] * from[o + 10];
+        rec.centre[k * 3 + 1] = from[o + 2] + c[0] * from[o + 5] + c[1] * from[o + 8] + c[2] * from[o + 11];
+        rec.centre[k * 3 + 2] = from[o + 3] + c[0] * from[o + 6] + c[1] * from[o + 9] + c[2] * from[o + 12];
+      });
+      // per placement: the mesh (LOD) it is drawn with - a prop: 0 LOD 0, 1 the coarse LOD, 2 none; a dynamic entity: the
+      // mesh's index, meshes.length none (updateLods)
+      rec.pick = new Int8Array(list.length).fill(-1);
+      this.lodRecs.push(rec);
+      return rec;
+    };
     if (pj.sections) {
       const view = name => { const T = SECTION_TYPES[name]; return checkedView(T, bin, sec[name].offset, sec[name].length / T.BYTES_PER_ELEMENT, pj.file + ' ' + name); };
       const P = view('position'), N = view('normal'), U = view('uv'), I = view('index'), C = colors ? view('color') : null;
@@ -187,43 +345,8 @@ export class Props {
         const list = byModel[mi];
         if (!list.length) return;
         if (!model.lods || !model.lods.length) { fallback.push(mi); return; }
-        const lodSets = [[model.lods[0], this.high, 'high'], [model.lods[model.lods.length - 1], this.low, 'low']];
-        const rec = { list, meshes: [], dist: lodSets.map(([lod]) => (lod.dist > 0 ? lod.dist : Infinity)), single: model.lods.length < 2 };
-        for (const [lod, target, key] of lodSets) {
-          const geo = new THREE.BufferGeometry();
-          const v0 = lod.vertexStart, n = lod.vertexCount;
-          geo.setAttribute('position', new THREE.BufferAttribute(P.subarray(v0 * 3, (v0 + n) * 3), 3));
-          geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(N.subarray(v0 * 4, (v0 + n) * 4), 4), 3, 0, true));
-          geo.setAttribute('uv', new THREE.BufferAttribute(U.subarray(v0 * 2, (v0 + n) * 2), 2));
-          if (C) geo.setAttribute('color', new THREE.BufferAttribute(C.subarray(v0 * 4, (v0 + n) * 4), 4, true));
-          geo.setIndex(new THREE.BufferAttribute(I.subarray(lod.indexStart, lod.indexStart + lod.indexCount), 1));
-          if (atlas) setInstanceLighting(geo, atlas, list, samples, probeOf && list.map(i => probeOf[i]));
-          const surfMats = [];
-          lod.surfaces.forEach((s, k) => { geo.addGroup(s.indexStart, s.indexCount, k); surfMats.push(surfaceMat(s.material)); });
-          const mesh = new THREE.InstancedMesh(geo, surfMats, list.length);
-          mesh.name = model.name;
-          list.forEach((i, k) => mesh.setMatrixAt(k, placement(inst, i * S, M)));
-          mesh.instanceMatrix.needsUpdate = true;
-          mesh.computeBoundingSphere();                       // over all placements, for culling
-          mesh.userData.model = model.name;
-          // (the full order kept: the LOD pick repacks the instances - matrices and lighting - per frame it changes)
-          mesh.userData.full = { matrix: mesh.instanceMatrix.array.slice(),
-            block: geo.attributes.lgBlock ? geo.attributes.lgBlock.array.slice() : null, info: geo.attributes.lgInfo ? geo.attributes.lgInfo.array.slice() : null };
-          rec.meshes.push(mesh);
-          target.add(mesh);
-          this.counts[key].tris += list.length * lod.indexCount / 3;
-          this.counts[key].draws += lod.surfaces.length;
-        }
-        // the placements' bounds centres (world) for the LOD distance
-        rec.centre = new Float32Array(list.length * 3);
-        list.forEach((i, k) => {
-          const o = i * S, sc = inst[o + 13], c = model.mins ? [0, 1, 2].map(q => (model.mins[q] + model.maxs[q]) / 2 * sc) : [0, 0, 0];
-          rec.centre[k * 3] = inst[o + 1] + c[0] * inst[o + 4] + c[1] * inst[o + 7] + c[2] * inst[o + 10];
-          rec.centre[k * 3 + 1] = inst[o + 2] + c[0] * inst[o + 5] + c[1] * inst[o + 8] + c[2] * inst[o + 11];
-          rec.centre[k * 3 + 2] = inst[o + 3] + c[0] * inst[o + 6] + c[1] * inst[o + 9] + c[2] * inst[o + 12];
-        });
-        rec.pick = new Int8Array(list.length).fill(-1);       // per placement: 0 LOD 0, 1 the coarse LOD, 2 none
-        this.lodRecs.push(rec);
+        addModel(model, list, [[model.lods[0], this.high, this.counts.high], [model.lods[model.lods.length - 1], this.low, this.counts.low]],
+          this.arrays, inst, S, atlas && { atlas, samples }, probeOf && (i => probeOf[i]), surfaceMat, false);
       });
     } else {
       pj.models.forEach((m, mi) => fallback.push(mi));        // format 1: placements only
@@ -231,18 +354,52 @@ export class Props {
     this.modelCount = pj.models.length - fallback.length;
     this.fallbackModels = fallback.map(mi => pj.models[mi].name);
 
+    // the dynamic entities' models: every LOD of the game (the first under `high`, the last under `low`, the ones between
+    // under `mid`), lit at the entity's origin, the reflection probe the game picks there (lighting.js ProbeSet.nearest)
+    const dynByModel = D ? D.models.map(() => []) : [], dynFallback = [];
+    this.dynModelCount = 0;
+    if (D && this.lodRecs) {
+      for (let i = 0; i < D.instanceCount; i++) dynByModel[dinst[i * DS]].push(i);
+      const dview = name => { const T = SECTION_TYPES[name]; return checkedView(T, dyn.bin, dsec[name].offset, dsec[name].length / T.BYTES_PER_ELEMENT, D.file + ' ' + name); };
+      const dcolors = !!(dsec.color && dsec.color.length);
+      const A = { P: dview('position'), N: dview('normal'), U: dview('uv'), I: dview('index'), C: dcolors ? dview('color') : null };
+      // the entities' materials: their own objects (they read the entities' light texture), made when a surface uses one -
+      // an entry no surface names asks for no texture
+      const made = new Map();
+      const dmat = k => {
+        if (!made.has(k)) {
+          const m = D.materials[k];
+          made.set(k, lightGrid ? gridLit(propMaterial(m, texture, true, dcolors), null, materialShading(m, texture), datlas) : propMaterial(m, texture, false, dcolors));
+        }
+        return made.get(k);
+      };
+      const dnoMat = lightGrid ? gridLit(propMaterial(null, null, true), null, null, datlas) : noMat;
+      const probe = probes && probes.nearest ? (i => probes.nearest(dinst[i * DS + 1], dinst[i * DS + 2], dinst[i * DS + 3])) : null;
+      D.models.forEach((model, mi) => {
+        const list = dynByModel[mi];
+        if (!list.length) return;
+        if (!model.lods || !model.lods.length) { dynFallback.push(mi); return; }
+        const L = model.lods, last = L.length - 1;
+        const sets = L.length < 2 ? [[L[0], this.high], [L[0], this.low]]
+          : L.map((lod, k) => [lod, k === 0 ? this.high : k === last ? this.low : this.mid]);
+        addModel(model, list, sets, A, dinst, DS, datlas && { atlas: datlas, samples: dsamples }, probe, k => (k < 0 || !D.materials[k] ? dnoMat : dmat(k)), true);
+        this.dynModelCount++;
+      });
+    }
+
     // boxes: every placement ("boxes" mode) and the models without geometry (in the model modes)
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     const B = new THREE.Matrix4(), C = new THREE.Matrix4();
-    const boxes = (models, color, opacity) => {
+    // (models: indexes into `of`, the props' models or the dynamic entities'; by: their placements; from / st: the instances)
+    const boxes = (models, color, opacity, of = pj.models, by = byModel, from = inst, st = S) => {
       const list = [];
-      for (const mi of models) for (const i of byModel[mi]) if (pj.models[mi].mins) list.push(i);
+      for (const mi of models) for (const i of by[mi]) if (of[mi].mins) list.push(i);
       const mesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshLambertMaterial({ color, transparent: true, opacity, depthWrite: false }), list.length);
       list.forEach((i, k) => {
-        const m = pj.models[inst[i * S]];
+        const m = of[from[i * st]];
         B.makeScale(Math.max(1, m.maxs[0] - m.mins[0]), Math.max(1, m.maxs[1] - m.mins[1]), Math.max(1, m.maxs[2] - m.mins[2]));
         C.makeTranslation((m.mins[0] + m.maxs[0]) / 2, (m.mins[1] + m.maxs[1]) / 2, (m.mins[2] + m.maxs[2]) / 2);
-        mesh.setMatrixAt(k, placement(inst, i * S, M).multiply(C).multiply(B));
+        mesh.setMatrixAt(k, placement(from, i * st, M).multiply(C).multiply(B));
       });
       mesh.renderOrder = 1;
       mesh.instanceMatrix.needsUpdate = true;
@@ -254,11 +411,18 @@ export class Props {
     this.boxes.add(boxes(all.filter(mi => !FOLIAGE.test(pj.models[mi].name)), 0xd8d0c2, 0.45),
                    boxes(all.filter(mi => FOLIAGE.test(pj.models[mi].name)), 0x7fa86a, 0.18));
     this.counts.boxes.tris = this.instanceCount * 12;
-    this.fallbackBoxes = boxes(fallback, 0xd8d0c2, 0.45);
-    this.group.add(this.high, this.low, this.boxes, this.fallbackBoxes);
+    this.fallbackBoxes = new THREE.Group();
+    this.fallbackBoxes.add(boxes(fallback, 0xd8d0c2, 0.45));
+    if (D) {
+      // the dynamic entities in the "boxes" mode, and those whose model has no geometry in the model modes
+      this.boxes.add(boxes(D.models.map((m, mi) => mi), 0xd8d0c2, 0.45, D.models, dynByModel, dinst, DS));
+      if (dynFallback.length) this.fallbackBoxes.add(boxes(dynFallback, 0xd8d0c2, 0.45, D.models, dynByModel, dinst, DS));
+    }
+    this.dynFallbackModels = dynFallback.map(mi => D.models[mi].name);
+    this.group.add(this.high, this.mid, this.low, this.boxes, this.fallbackBoxes);
     // (the props never move - their places are the instances' matrices: no matrix of their own recomputed every frame)
     this.group.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
-    this.buildMs = performance.now() - t0;
+    this.lodBias = 0;                                         // (updateLods)
     this.setMode(this.modelCount ? 'high' : 'boxes');
   }
 
@@ -270,12 +434,14 @@ export class Props {
       // (low: every placement on the coarse LOD; high: the pick is made again by the next updateLods)
       for (const rec of this.lodRecs) {
         rec.pick.fill(-1);
-        if (mode === 'low') this.pack(rec, 1, rec.list.map((_, k) => k));
-        else if (mode === 'high') { this.pack(rec, 0, rec.list.map((_, k) => k)); this.pack(rec, 1, []); }   // (one LOD: both meshes the same, the coarse one empty)
+        const last = rec.meshes.length - 1;                   // (a prop: 1; a dynamic entity: its coarsest LOD)
+        if (mode === 'low') this.pack(rec, last, rec.list.map((_, k) => k));
+        else if (mode === 'high') { this.pack(rec, 0, rec.list.map((_, k) => k)); for (let m = 1; m <= last; m++) this.pack(rec, m, []); }   // (one LOD: both meshes the same, the coarse one empty)
       }
       this.lodEye = null;
     }
     this.high.visible = mode === 'high';
+    this.mid.visible = mode === 'high';                           // (the dynamic entities' LODs between the first and the last)
     this.low.visible = mode === 'low' || mode === 'high';         // (high: the coarse LOD's placements far away)
     this.boxes.visible = mode === 'boxes';
     this.fallbackBoxes.visible = mode === 'high' || mode === 'low';
@@ -285,18 +451,27 @@ export class Props {
   /** the game's LOD per placement (XModelGetLodForDist, R_SetLodOrigin): the distance from the eye to the bounds' centre,
    *  scaled by the view's zoom (tan(fov_y / 2) against the default 65 degree view's), against each LOD's switch
    *  distance: LOD 0 up to its distance, then the coarse one up to its own, none beyond (the game's cull distance) -
-   *  8 % hysteresis at each switch. Only models whose pick changed are repacked. camera: the view's camera */
+   *  8 % hysteresis at each switch. Only models whose pick changed are repacked. camera: the view's camera.
+   *  A dynamic entity (rec.dyn) as the game picks it (R_SkinXModel): the distance from the eye to its origin
+   *  (R_GetBaseLodDist) times the view's zoom (R_GetAdjustedLodDist: tan(fov_y / 2) x DYN_LOD_ZOOM), the first of all the
+   *  model's LODs whose distance is beyond that (XModelGetLodForDist), none when there is no such LOD - no hysteresis.
+   *  this.lodBias (units, 0): the game's r_lodBiasRigid, added to the distance before the zoom (R_UpdateLodParms: scale and
+   *  bias are both multiplied by it). The stock game has 0; Promod sets its clients' r_lodbiasrigid to -1000 (promod/
+   *  client.gsc use_config: every rigid model keeps each LOD 1000 units longer and is culled 1000 units later) - not
+   *  applied here, the props keep the stock rule; set it (and reset this.lodEye) to see a Promod client's picks */
   updateLods(camera) {
     if (this.mode !== 'high' || !this.lodRecs) return false;
     const e = camera.position, k = Math.tan(camera.fov * Math.PI / 360) / Math.tan(25.53 * Math.PI / 180);
     if (this.lodEye && this.lodEye.distanceToSquared(e) < 16 && Math.abs(this.lodK - k) < 0.01) return false;
     this.lodEye = (this.lodEye || new THREE.Vector3()).copy(e); this.lodK = k;
+    const kd = Math.tan(camera.fov * Math.PI / 360) * DYN_LOD_ZOOM, bias = this.lodBias || 0;
     let changed = false;
     for (const rec of this.lodRecs) {
+      if (rec.dyn) { if (this.pickDyn(rec, e, kd)) changed = true; continue; }
       const C = rec.centre, n = rec.list.length, d0 = rec.dist[0], d1 = rec.single ? d0 : rec.dist[1];
       let dirty = false;
       for (let j = 0; j < n; j++) {
-        const dx = C[j * 3] - e.x, dy = C[j * 3 + 1] - e.y, dz = C[j * 3 + 2] - e.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) * k;
+        const dx = C[j * 3] - e.x, dy = C[j * 3 + 1] - e.y, dz = C[j * 3 + 2] - e.z, d = (Math.sqrt(dx * dx + dy * dy + dz * dz) + bias) * k;
         const cur = rec.pick[j], h0 = cur === 0 ? 1.08 : cur > 0 ? 0.92 : 1, h1 = cur <= 1 && cur >= 0 ? 1.08 : cur === 2 ? 0.92 : 1;
         const p = d < d0 * h0 ? 0 : d < d1 * h1 ? (rec.single ? 0 : 1) : 2;
         if (p !== cur) { rec.pick[j] = p; dirty = true; }
@@ -311,22 +486,119 @@ export class Props {
     return changed;
   }
 
-  /** the instances `which` (indexes into the model's placement list) into mesh m of rec: their matrices and lighting */
+  /** the LOD pick of a dynamic entity's model (updateLods): per placement the first mesh whose LOD distance is beyond the
+   *  eye's (e) distance x kd, meshes.length when none is (not drawn); the meshes are repacked when a pick changed -> changed */
+  pickDyn(rec, e, kd) {
+    const bias = this.lodBias || 0;
+    const C = rec.centre, n = rec.list.length, D = rec.dist, nm = rec.single ? 1 : rec.meshes.length, none = rec.meshes.length;
+    let dirty = false;
+    for (let j = 0; j < n; j++) {
+      const dx = C[j * 3] - e.x, dy = C[j * 3 + 1] - e.y, dz = C[j * 3 + 2] - e.z, d = (Math.sqrt(dx * dx + dy * dy + dz * dz) + bias) * kd;
+      let p = none;
+      for (let q = 0; q < nm; q++) if (D[q] > d) { p = q; break; }
+      if (p !== rec.pick[j]) { rec.pick[j] = p; dirty = true; }
+    }
+    if (!dirty) return false;
+    const lists = rec.meshes.map(() => []);
+    for (let j = 0; j < n; j++) if (rec.pick[j] < none) lists[rec.pick[j]].push(j);
+    for (let q = 0; q < nm; q++) this.pack(rec, q, lists[q]);
+    return true;
+  }
+
+  /** the instances `which` (indexes into the model's placement list, ascending) are mesh m of rec: the LOD pick's. While
+   *  the frame's cull holds (this.pose), only those of them that can be in the picture go into the buffers */
   pack(rec, m, which) {
+    if (!rec.meshes[m]) return;
+    rec.sets[m] = which;
+    this.write(rec, m, this.pose ? this.inView(rec, which) : which);
+  }
+
+  /** the instances `which` into the buffers of mesh m of rec: their matrices and lighting, in this order */
+  write(rec, m, which) {
     const mesh = rec.meshes[m];
-    if (!mesh) return;
     const F = mesh.userData.full, geo = mesh.geometry, M = mesh.instanceMatrix.array;
-    const B = geo.attributes.lgBlock, I = geo.attributes.lgInfo;
-    which.forEach((j, k) => {
-      M.set(F.matrix.subarray(j * 16, j * 16 + 16), k * 16);
-      if (B) B.array.set(F.block.subarray(j * 3, j * 3 + 3), k * 3);
-      if (I) I.array.set(F.info.subarray(j * 2, j * 2 + 2), k * 2);
-    });
-    mesh.count = which.length;
-    mesh.visible = which.length > 0;                   // (an empty instanced mesh is still a draw call)
-    mesh.instanceMatrix.needsUpdate = true;
-    if (B) B.needsUpdate = true;
-    if (I) I.needsUpdate = true;
+    const B = geo.attributes.lgBlock, I = geo.attributes.lgInfo, n = which.length;
+    const fm = F.matrix, fb = F.block, fi = F.info, ba = B && B.array, ia = I && I.array;
+    for (let k = 0; k < n; k++) {
+      const j = which[k];
+      for (let s = j * 16, d = k * 16, e = d + 16; d < e; d++, s++) M[d] = fm[s];
+      if (ba) { ba[k * 3] = fb[j * 3]; ba[k * 3 + 1] = fb[j * 3 + 1]; ba[k * 3 + 2] = fb[j * 3 + 2]; }
+      if (ia) { ia[k * 2] = fi[j * 2]; ia[k * 2 + 1] = fi[j * 2 + 1]; }
+    }
+    rec.drawn[m] = which;
+    mesh.count = n;
+    mesh.visible = n > 0;                              // (an empty instanced mesh is still a draw call)
+    if (!n) return;
+    // (to the graphics card: the part that is drawn - of this write, whatever an earlier one that has not been sent held)
+    const send = (a, count) => { a.clearUpdateRanges(); a.addUpdateRange(0, count); a.needsUpdate = true; };
+    send(mesh.instanceMatrix, n * 16);
+    if (B) send(B, n * 3);
+    if (I) send(I, n * 2);
+  }
+
+  /** of the placements `which` of rec those that can be in the picture while this.pose holds (`which` itself when all can):
+   *  a placement is left out only when its sphere - grown by the camera's allowed move, and by its allowed turn at the
+   *  sphere's far side - lies wholly outside one of the frustum's planes as they were when the pose was taken. A point of
+   *  the sphere seen by the camera now is at most that far from a point the camera saw then (turned back about the eye, moved
+   *  back with it), so a placement with any point in the frustum now is kept */
+  inView(rec, which) {
+    const P = this.pose, pl = P.planes, S = rec.sphere, ex = P.x, ey = P.y, ez = P.z;
+    let out = null;
+    for (let k = 0; k < which.length; k++) {
+      const j = which[k], x = S[j * 4], y = S[j * 4 + 1], z = S[j * 4 + 2], r0 = S[j * 4 + 3] + CULL_MOVE;
+      const dx = x - ex, dy = y - ey, dz = z - ez, r = r0 + CULL_TURN * (Math.sqrt(dx * dx + dy * dy + dz * dz) + r0);
+      let inside = true;
+      for (let q = 0; q < 24; q += 4) if (pl[q] * x + pl[q + 1] * y + pl[q + 2] * z + pl[q + 3] < -r) { inside = false; break; }
+      if (inside) { if (out) out.push(j); } else if (!out) out = which.slice(0, k);
+    }
+    return out || which;
+  }
+
+  /** before the frame is drawn: the buffers hold the placements that can be in camera's picture. The pick is kept while the
+   *  camera stays within CULL_TURN / CULL_MOVE of where it was made and projects the same (inView); then - and for a model
+   *  whose LOD pick changed (pack) - it is made anew. camera: the frame's, its matrices up to date */
+  cull(camera) {
+    if (!this.lodRecs || (this.mode !== 'high' && this.mode !== 'low')) return;      // (no models drawn: nothing to pick)
+    const e = camera.matrixWorld.elements, pr = camera.projectionMatrix.elements, q = camera.quaternion;
+    let P = this.pose;
+    if (P) {
+      const dx = e[12] - P.x, dy = e[13] - P.y, dz = e[14] - P.z;
+      const dot = Math.abs(q.x * P.qx + q.y * P.qy + q.z * P.qz + q.w * P.qw) / Math.sqrt((q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) * (P.qx * P.qx + P.qy * P.qy + P.qz * P.qz + P.qw * P.qw));
+      let same = dx * dx + dy * dy + dz * dz < CULL_MOVE * CULL_MOVE && dot >= P.cos;
+      for (let i = 0; same && i < 16; i++) if (pr[i] !== P.proj[i]) same = false;
+      if (same) return;
+    } else P = this.pose = { planes: new Float64Array(24), proj: new Float64Array(16), cos: Math.cos(CULL_TURN / 2) * (1 + 1e-9) };
+    // (a little inside the allowed move and turn: the test above is in rounded numbers)
+    P.x = e[12]; P.y = e[13]; P.z = e[14]; P.qx = q.x; P.qy = q.y; P.qz = q.z; P.qw = q.w;
+    for (let i = 0; i < 16; i++) P.proj[i] = pr[i];
+    // the frustum's planes (inward normals of length 1, world): rows of projection x view, as THREE.Frustum
+    const m = CULL_M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements, pl = P.planes;
+    const plane = (i, a, b, c, d) => { const l = Math.hypot(a, b, c) || 1; pl[i] = a / l; pl[i + 1] = b / l; pl[i + 2] = c / l; pl[i + 3] = d / l; };
+    plane(0, m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12]);
+    plane(4, m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12]);
+    plane(8, m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13]);
+    plane(12, m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13]);
+    plane(16, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]);
+    plane(20, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]);
+    for (const rec of this.lodRecs) {
+      for (let k = 0; k < rec.meshes.length; k++) {
+        if (!rec.meshes[k]) continue;
+        const list = this.inView(rec, rec.sets[k]), now = rec.drawn[k];
+        let same = now !== null && now.length === list.length;
+        for (let i = 0; same && i < list.length; i++) if (now[i] !== list[i]) same = false;
+        if (!same) this.write(rec, k, list);
+      }
+    }
+  }
+
+  /** every placement of the LOD pick in the buffers again: for a render that is not the camera's (the static casters'
+   *  shadow maps - shadows.js beforeStatic) */
+  uncull() {
+    if (!this.pose) return;
+    this.pose = null;
+    for (const rec of this.lodRecs) {
+      for (let k = 0; k < rec.meshes.length; k++) if (rec.meshes[k] && rec.drawn[k] !== rec.sets[k] && (!rec.drawn[k] || rec.drawn[k].length !== rec.sets[k].length)) this.write(rec, k, rec.sets[k]);
+    }
   }
 
   /** triangles drawn for all placements in the current mode */

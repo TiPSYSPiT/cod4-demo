@@ -7,10 +7,11 @@
 import * as THREE from 'three';
 import { CharacterLibrary, Character, AnimationLibrary } from './characters.js';
 import { loadTexture } from './mapLoader.js';
+import { frameDrawn } from './textures.js';
 
 /* the game's character scripts (common_mp.ff character/character_mp_*.gsc: setModel + attach) - the bodies of the SAS carry
  * their head; tools/audit/model_audit.py lists them from the scripts themselves */
-export const SCRIPT_COMBOS = [
+const SCRIPT_COMBOS = [
   ['body_mp_arab_regular_assault', 'head_mp_arab_regular_suren'], ['body_mp_arab_regular_cqb', 'head_mp_arab_regular_headwrap'],
   ['body_mp_arab_regular_engineer', 'head_mp_arab_regular_ski_mask'], ['body_mp_arab_regular_sniper', 'head_mp_arab_regular_sadiq'],
   ['body_mp_arab_regular_support', 'head_mp_arab_regular_asad'],
@@ -32,7 +33,7 @@ const POSES = ['pb_stand_alert', 'pb_combatrun_forward_loop', 'pb_sprint', 'pb_r
 const SLOT_W = 340, SLOT_H = 540, VIEW_TOP = 40, VIEW_H = 300;
 
 /** open the turntable over the page; resolves when it is shown */
-export async function openTurntable({ demo = null } = {}) {
+export async function openTurntable() {
   const q = new URLSearchParams(location.search);
   const tex = new Map();
   const texture = file => {
@@ -67,7 +68,7 @@ export async function openTurntable({ demo = null } = {}) {
       if (b) addCombo(b, ns.find(n => n.startsWith('head_')), 'demo');
     }
   };
-  addDemo(demo || (window.cod4 && window.cod4.data));
+  addDemo(window.cod4 && window.cod4.data);
   const weaponModels = new Map();
   const addWeapon = (model, by) => { if (!model) return; if (!weaponModels.has(model)) weaponModels.set(model, new Set()); weaponModels.get(model).add(by); };
   if (weaponTable) for (const [w, e] of Object.entries(weaponTable.weapons)) {
@@ -234,13 +235,15 @@ export async function openTurntable({ demo = null } = {}) {
       s.obj.updateMatrixWorld(true);
       let c = s.center.clone(), dist;
       if (s.it.kind === 'char') {
-        if (head && s.headBone) { s.headBone.getWorldPosition(c); dist = 55; } else { c.set(0, 0, 34); dist = 210; }
+        // (the head bone's matrix: set by updateMatrixWorld above - the bones are not scene objects, characters.js)
+        if (head && s.headBone) { c.setFromMatrixPosition(s.headBone.matrixWorld); dist = 55; } else { c.set(0, 0, 34); dist = 210; }
       } else dist = s.size * (head ? 1.2 : 1.9);
       camera.position.set(c.x + dist, c.y, c.z + dist * 0.12);
       camera.lookAt(c);
       renderer.render(scene, camera);
       s.obj.visible = false;
     }
+    frameDrawn();                                 // (textures.js: what this page did not upload is out of sight)
   };
   const close = () => {
     closed = true; cancelAnimationFrame(raf); clearInterval(watch);

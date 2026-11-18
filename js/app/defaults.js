@@ -35,13 +35,13 @@ export const DEFAULTS = {
 
 // localStorage: the switches 'on' / 'off', the others their value; the graphics one JSON object of the choices
 export const DISPLAY_KEYS = {
-  players: 'cod4demo3d.players', props: 'cod4demo3d.props', xray: 'cod4demo3d.xray',
-  viewLines: 'cod4demo3d.viewLines', rings: 'cod4demo3d.rings', enemyNames: 'cod4demo3d.enemyNames',
-  killfeed: 'cod4demo3d.killfeed', hud: 'cod4demo3d.hud', items: 'cod4demo3d.items', casings: 'cod4demo3d.casings',
-  tracers: 'cod4demo3d.tracers', sound: 'cod4demo3d.sound', volume: 'cod4demo3d.sound.volume'
+  players: 'cod4demo.players', props: 'cod4demo.props', xray: 'cod4demo.xray',
+  viewLines: 'cod4demo.viewLines', rings: 'cod4demo.rings', enemyNames: 'cod4demo.enemyNames',
+  killfeed: 'cod4demo.killfeed', hud: 'cod4demo.hud', items: 'cod4demo.items', casings: 'cod4demo.casings',
+  tracers: 'cod4demo.tracers', sound: 'cod4demo.sound', volume: 'cod4demo.sound.volume'
 };
-export const GRAPHICS_KEY = 'cod4demo3d.graphics';
-export const CAMERA_KEY = 'cod4demo3d.camera2';     // the camera mode, stored only by the viewer's own choice
+export const GRAPHICS_KEY = 'cod4demo.graphics';
+export const CAMERA_KEY = 'cod4demo.camera2';     // the camera mode, stored only by the viewer's own choice
 
 /** a display switch: the saved choice, else the default */
 export function displaySwitch(key) {

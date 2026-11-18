@@ -173,5 +173,5 @@
     }
   }
 
-  C4.mapStats = { statsFor, open, close, refresh, get openClient() { return P ? P.client : null; } };
+  C4.mapStats = { statsFor, open, close, refresh };
 })(window.C4);

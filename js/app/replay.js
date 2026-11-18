@@ -351,7 +351,6 @@ export class Replay {
       if (credit) { const o = kd.get(k.attacker) || { k: 0, d: 0 }; o.k++; kd.set(k.attacker, o); }
       if (death) { const o = kd.get(k.victim) || { k: 0, d: 0 }; o.d++; kd.set(k.victim, o); }
     }
-    this.deadNow = dead;
     const score = this.scoreNow = this.scoreAt(t);
     for (const c of this.rp.cards) {
       setText(c.score, String(score[c.key] != null ? score[c.key] : 0));

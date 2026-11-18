@@ -9,11 +9,6 @@ C4.define('text', function (C4) {
     return String(s == null ? '' : s).replace(COLOR_RE, '').replace(CTRL_RE, '');
   }
 
-  /** Remove only the control / localisation marker bytes, keep colour codes. */
-  function stripControl(s) {
-    return String(s == null ? '' : s).replace(CTRL_RE, '');
-  }
-
   /** "\key\value\key\value" -> object */
   function parseInfostring(s) {
     const parts = String(s || '').split('\\');
@@ -72,5 +67,5 @@ C4.define('text', function (C4) {
     return h ? h + ':' + mm + ':' + ss : mm + ':' + ss;
   }
 
-  C4.text = { stripColors, stripControl, parseInfostring, tokenize, fmtTime };
+  C4.text = { stripColors, parseInfostring, tokenize, fmtTime };
 });

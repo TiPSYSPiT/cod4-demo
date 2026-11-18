@@ -2,7 +2,8 @@
  *
  *   C4.analyzeDemo(bytes, fileInfo, onProgress) -> DemoData
  *
- * All times in DemoData are milliseconds since the first snapshot. */
+ * All times in DemoData are milliseconds since the first snapshot.
+ * (From the 2D demo viewer this project started from; this project's additions are marked "3D viewer:".) */
 C4.define('build', function (C4) {
   'use strict';
   const { stripColors, parseInfostring, fmtTime } = C4.text;
@@ -47,8 +48,19 @@ C4.define('build', function (C4) {
   function analyzeDemo(bytes, fileInfo, onProgress) {
     const { collector: col, visitor } = C4.collect.createCollector();
     let summary = null, fatal = null;
+    // the map of the first map load, passed once with the progress as soon as it is read (the worker tells the page, which
+    // asks for the 3D map's files while the analysis is still running: js/app/main.js)
+    let told = false;
+    const progress = onProgress && (frac => {
+      let map;
+      if (!told && col.gamestates.length) {
+        told = true;
+        map = parseInfostring(col.gamestates[0].configstrings.get(K.CS.SERVERINFO) || '').mapname || undefined;
+      }
+      onProgress(frac, map);
+    });
     try {
-      summary = C4.demo.parseDemo(bytes, visitor, onProgress);
+      summary = C4.demo.parseDemo(bytes, visitor, progress);
     } catch (err) {
       if (err instanceof C4.demo.DemoError) throw err;
       fatal = err;                                  // keep what was read so far
@@ -122,7 +134,7 @@ C4.define('build', function (C4) {
     // the main map as a time window: before / after it the recording shows another map
     const mapName = cfg => (parseInfostring(cfg.get(K.CS.SERVERINFO) || '').mapname || '');
     const mapWindow = { start: main.start, end: main.end < endTime ? main.end : endTime + 1 };
-    // cod4-demo: one entry per change of the map - a reconnect sends the same gamestate several
+    // 3D viewer: one entry per change of the map - a reconnect sends the same gamestate several
     // times (Match_mp_cluster_jOZum75b: 4 gamestates of mp_backlot_fix at 13:23, reported 4 times)
     const mapChanges = [];
     for (let i = 1; i < sections.length; i++) {
@@ -183,7 +195,7 @@ C4.define('build', function (C4) {
 
     // teams
     const teams = C4.teams.analyzeTeams(
-      { teamTimeline: col.teamTimeline.map(e => ({ t: rel(e.t), client: e.client, team: e.team })) }, 0, endTime);
+      { teamTimeline: col.teamTimeline.map(e => ({ t: rel(e.t), client: e.client, team: e.team })) }, endTime);
 
     const names = col.names;
     const povClient = col.gamestate ? col.gamestate.clientNum : null;
@@ -555,6 +567,7 @@ C4.define('build', function (C4) {
 
     // positions -> typed arrays
     const positions = {};
+    const kept = [];                  // [client, its track, the indices kept] (finishPositions)
     for (const [cl, tr] of col.tracks) {
       // only the samples on the main map (after a map change the coordinates belong to another map)
       const keep = [];
@@ -566,12 +579,16 @@ C4.define('build', function (C4) {
       const pick = (arr, Type) => { const out = new Type(n); for (let k = 0; k < n; k++) out[k] = arr[keep[k]]; return out; };
       const ts = new Int32Array(n);
       for (let k = 0; k < n; k++) ts[k] = tr.t[keep[k]] - t0;
+      kept.push([cl, tr, keep]);
       positions[cl] = {
         t: ts,
         x: pick(tr.x, Float32Array), y: pick(tr.y, Float32Array), z: pick(tr.z, Float32Array),
-        yaw: pick(tr.yaw, Float32Array), pitch: pick(tr.pitch, Float32Array),
+        // (the angles rounded to 0.1 degree, as the collector used to store them: what the analysis modules below
+        // work on - their results, and with them the JSON export, do not move by a rounding digit. finishPositions
+        // puts the full precision in for the views)
+        yaw: roundedTenths(tr.yaw, keep), pitch: roundedTenths(tr.pitch, keep),
         flags: pick(tr.flags, Uint8Array), weapon: pick(tr.weapon, Uint8Array),
-        // cod4-demo: animation indices of the "multiplayer" anim tree (bit 0x200 = restart toggle)
+        // 3D viewer: animation indices of the "multiplayer" anim tree (bit 0x200 = restart toggle)
         legs: pick(tr.legs, Uint16Array), torso: pick(tr.torso, Uint16Array),
         // ... and the angle controllers' inputs: movement direction (degrees relative to the view),
         // lean (-1 .. 1), prone body / waist pitch (degrees)
@@ -669,10 +686,6 @@ C4.define('build', function (C4) {
     const strictTeamAt = (cl, t) => { for (const s of teams.membership.get(cl) || []) if (t >= s.t0 && t <= s.t1) return s.key; return null; };
     const ownKills = C4.ownKills.analyze({ kills, positions, pov: povClient, players, rounds, sideAt: teams.rawSideAt, teamAt: strictTeamAt,
       shots: relTimes(col.shots), impactShots: relTimes(col.impactShots), ammoShots: relTimes(col.ammoShots), sounds: relTimes(col.sounds), psEye });
-    // candidate sight lines for "unseen" - tested against the map geometry on the main thread
-    // (C4.ownKills.applySight, main.js), then removed from DemoData
-    const sightJob = ownKills.sightJob;
-    delete ownKills.sightJob;
 
     // map calibration from config string 823 (compass image rectangle)
     let minimap = null;
@@ -681,7 +694,7 @@ C4.define('build', function (C4) {
       minimap = { material: mm[0], corners: mm.slice(1, 5).map(parseFloat) };
     }
 
-    // cod4-demo: the fog the server sent (config string 9, written by setExpFog: start, density =
+    // 3D viewer: the fog the server sent (config string 9, written by setExpFog: start, density =
     // ln 2 / halfway distance, colour 0..1, transition ms; R_SetFrameFog: visibility = exp(-density x
     // (distance - start)))
     let fog = null;
@@ -730,7 +743,7 @@ C4.define('build', function (C4) {
       kills, events, chat, console: consoleLines,
       eventTypes: C4.events.EVENT_TYPES,
       positions, grenades,
-      // cod4-demo: body + attached models (head ...) per client over time, from the client states
+      // 3D viewer: body + attached models (head ...) per client over time, from the client states
       playerModels: (() => {
         const name = i => (i ? cs.get(K.CS.MODELS + i) || null : null);
         const out = {};
@@ -739,9 +752,9 @@ C4.define('build', function (C4) {
         }
         return out;
       })(),
-      // cod4-demo: player corpses (entity type 2) with the server's death animation (legs / torso:
+      // 3D viewer: player corpses (entity type 2) with the server's death animation (legs / torso:
       // anim tree indices), only on the main map
-      // cod4-demo: the players' weapon model variants (entity weaponModel: CG_Item / the DObj's worldModel[n],
+      // 3D viewer: the players' weapon model variants (entity weaponModel: CG_Item / the DObj's worldModel[n],
       // Promod's camouflages) per client: [[t, variant], ...] on every change, times relative
       weaponModels: (() => { const out = {}; for (const [t, cl, v] of col.weaponModels || []) (out[cl] || (out[cl] = [])).push([rel(t), v]); return out; })(),
       // (states [t, trType, trTime, base xyz, delta xyz, yaw]: times relative, trTime too)
@@ -756,30 +769,30 @@ C4.define('build', function (C4) {
       // fire events seen per client (the POV / followed player: player state ring; others: while in the
       // POV's snapshots) - "shots fired (seen)": {client: [t, ...]}
       shotsSeen: Object.fromEntries([...relTimes(col.shots)].map(([cl, a]) => [cl, a])),
-      // cod4-demo: the effects the demo records for the 3D view (fx.js): bullet impacts and scripted
+      // 3D viewer: the effects the demo records for the 3D view (fx.js): bullet impacts and scripted
       // effects (rows as in collect.js, t relative) and the effect names (CS_EFFECT_NAMES + id) of the main map
-      // cod4-demo: the map's script entities (collect.js onScriptEntity): one record per appearance,
+      // 3D viewer: the map's script entities (collect.js onScriptEntity): one record per appearance,
       // states [t, eType, model, pos trType, trTime, trDuration, base xyz, delta xyz, apos trType, trTime,
       // trDuration, base xyz, delta xyz, eFlags, solid], times relative (trTime too)
-      // cod4-demo: the dropped weapons (collect.js items): {num, t0, t1, weapon (name), states [t, index, pos trType,
+      // 3D viewer: the dropped weapons (collect.js items): {num, t0, t1, weapon (name), states [t, index, pos trType,
       // trTime, base xyz, delta xyz, angles xyz, eFlags]} - times relative, on the main map
       items: (col.items || []).filter(r => onMainMap(rel(r.t0))).map(r => ({ num: r.num, t0: rel(r.t0), t1: rel(r.t1),
         weapon: weaponName(r.states[0][1] % 128, rel(r.t0)),
         states: r.states.map(s => { const o = s.slice(); o[0] = rel(o[0]); o[3] = o[3] - t0; return o; }) })),
       scriptEnts: (col.scriptEnts || []).filter(r => onMainMap(rel(r.t0))).map(r => ({ num: r.num, t0: rel(r.t0), t1: rel(r.t1),
         states: r.states.map(s => { const o = s.slice(); o[0] = rel(o[0]); o[4] = rel(o[4]); o[13] = rel(o[13]); return o; }) })),
-      // cod4-demo: the sounds the replay plays (js/view3d/sound.js), times relative, on the main map:
+      // 3D viewer: the sounds the replay plays (js/view3d/sound.js), times relative, on the main map:
       // player events [t, client, event, eventParm, weapon name, quiet]; the other entities' events [t,
       // entity, event, eventParm, weapon name, x, y, z, surfType, alias (sound alias events)]; the
       // entities' loop sounds {num, alias, t0, t1, x, y, z}; the POV's local sounds {t, name} (announcer,
       // hit marker); alias names from the config strings valid at that time
-      // cod4-demo: the recorder's player state commandTime per snapshot (relative time, absolute command time)
+      // 3D viewer: the recorder's player state commandTime per snapshot (relative time, absolute command time)
       psCommandTime: (() => {
         const a = col.psCommandTimes || [], n = a.length >> 1, t = new Int32Array(n), ct = new Int32Array(n);
         for (let i = 0; i < n; i++) { t[i] = rel(a[2 * i]); ct[i] = a[2 * i + 1]; }
         return { t, ct };
       })(),
-      // cod4-demo: the recorder's weapon per snapshot (relative time; collect.js psWeapon): the view
+      // 3D viewer: the recorder's weapon per snapshot (relative time; collect.js psWeapon): the view
       // model's animation (weapAnim: the WeapAnimFiles index, bit 0x200 toggles on a restart), state and
       // its timers, the bob cycle, the velocity and ground entity (the view model's movement)
       psWeapon: (() => {
@@ -796,15 +809,15 @@ C4.define('build', function (C4) {
         }
         return o;
       })(),
-      // cod4-demo: every player's weapon events [t, client, event, eventParm, weapon name] (collect.js weapEvents)
+      // 3D viewer: every player's weapon events [t, client, event, eventParm, weapon name] (collect.js weapEvents)
       weapEvents: (col.weapEvents || []).map(r => { const t = rel(r[0]); return [t, r[1], r[2], r[3], weaponName(r[4], t)]; }).filter(r => onMainMap(r[0])),
-      // cod4-demo: the followed player's shell shocks (collect.js shocks; relative times)
+      // 3D viewer: the followed player's shell shocks (collect.js shocks; relative times)
       shocks: (col.shocks || []).map(h => Object.assign({}, h, { start: rel(h.start) })),
-      // cod4-demo: the scripts' hit marker HUD element of the followed player on every change (collect.js hitMarks;
+      // 3D viewer: the scripts' hit marker HUD element of the followed player on every change (collect.js hitMarks;
       // the server times relative as the rest)
       hitMarks: (col.hitMarks || []).map(h => Object.assign({}, h, { t: rel(h.t), fadeStart: h.fadeStart ? rel(h.fadeStart) : 0,
         scaleStart: h.scaleStart ? rel(h.scaleStart) : 0 })),
-      // cod4-demo: the recorder's HUD state per snapshot (collect.js psHud): health, maxHealth, ident (the player
+      // 3D viewer: the recorder's HUD state per snapshot (collect.js psHud): health, maxHealth, ident (the player
       // under the crosshair), damage event / yaw / pitch / count / duration, flinch, cursor hint + string, offhandSecondary
       psHud: (() => {
         const a = col.psHud || [], N = 15, n = Math.floor(a.length / N);
@@ -834,9 +847,9 @@ C4.define('build', function (C4) {
           changes: csChanges.filter(x => want(x.index) && x.t >= main.start && x.t < main.end).map(x => [x.t, x.index, x.value]) } };
         return o;
       })(),
-      // cod4-demo: the scores the server sent ("b": only while the recorder looked at the scoreboard): the game's scoreboard
+      // 3D viewer: the scores the server sent ("b": only while the recorder looked at the scoreboard): the game's scoreboard
       scoreboards: col.scoreboards.map(sb => ({ t: rel(sb.t), axis: sb.axis, allies: sb.allies, limit: sb.limit, entries: sb.entries })),
-      // cod4-demo: the same scores per client: the ping over time (the stats popup) on every change
+      // 3D viewer: the same scores per client: the ping over time (the stats popup) on every change
       scoreboardTrack: (() => {
         const tr = {};
         for (const sb of col.scoreboards) {
@@ -851,9 +864,9 @@ C4.define('build', function (C4) {
         for (const o of Object.values(tr)) { o.t = Int32Array.from(o.t); o.ping = Uint16Array.from(o.ping); }
         return tr;
       })(),
-      // cod4-demo: the recorder's ammo (kind 0) and clip (kind 1) slots on every change: [t, kind, slot, value]
+      // 3D viewer: the recorder's ammo (kind 0) and clip (kind 1) slots on every change: [t, kind, slot, value]
       psAmmo: (() => { const a = col.psAmmo || [], out = []; for (let i = 0; i + 3 < a.length; i += 4) out.push([rel(a[i]), a[i + 1], a[i + 2], a[i + 3]]); return out; })(),
-      // cod4-demo: the recorder's own aim per snapshot (relative time; collect.js psAim)
+      // 3D viewer: the recorder's own aim per snapshot (relative time; collect.js psAim)
       psAim: (() => {
         // (breath: holdBreathScale - 0 while the sniper holds the breath, up to the gasp's scale after it)
         const a = col.psAim || [], N = 11, n = Math.floor(a.length / N);
@@ -895,13 +908,129 @@ C4.define('build', function (C4) {
       },
       // weapon index -> name over time: [{t, list}] (list[i - 1] = weapon i, valid from t on) - the
       // weapon a player holds (positions[].weapon) at time t; weapon indices are per map load
-      weaponLists,
-      // not exported: consumed by C4.ownKills.applySight and deleted (main.js)
-      sightJob
+      weaponLists
     };
     // round combat statistics: opening duels, trades, multikills, clutches (combat.js)
     C4.combat.analyze(data);
+    // 3D viewer: the positions as the views replay them - after every analysis module has read them as snapshot rows
+    finishPositions(positions, kept, col.archive, t0, mapWindow.start, mapWindow.end - 1);
     return data;
+  }
+
+  // the recorder's rows on the command time base (recorderTrack)
+  const LAG_WINDOW_MS = 1000;       // the lag is the median of serverTime - commandTime over this long ...
+  const LAG_BAND_MS = 3;            // ... followed once it is this far away, a millisecond per row
+  const LAG_SERVER_SET_MS = 30;     // a commandTime this far ahead of the lag is not a command's: the server set it
+  const LAG_STALL_MS = 250;         // ... and one this far behind it is of a client whose commands stopped coming
+  const LAG_MAX_MS = 2000;          // (a larger lag counts as this for the median)
+  const TRACK_GAP_MS = 500;         // two rows farther apart than this are not connected (C4.mapConfig.GAP_MS)
+
+  /** the kept values of a column rounded to 0.1 (a function of its own, not one made per player: 800,000 values a demo) */
+  function roundedTenths(arr, keep) {
+    const n = keep.length, out = new Float32Array(n);
+    for (let k = 0; k < n; k++) out[k] = Math.round(arr[keep[k]] * 10) / 10;
+    return out;
+  }
+
+  /** The positions for the views: the angles in full precision (the analysis modules read them rounded to 0.1 degree,
+   *  see build), the recorder's own rows re-timed and his client's frames between them (recorderTrack). */
+  function finishPositions(positions, kept, frames, t0, tMin, tMax) {
+    for (const [cl, tr, keep] of kept) {
+      const P = positions[cl];
+      for (let k = 0; k < keep.length; k++) { P.yaw[k] = tr.yaw[keep[k]]; P.pitch[k] = tr.pitch[keep[k]]; }
+      if (tr.cmd) recorderTrack(P, tr.cmd, keep, frames, t0, tMin, tMax);
+    }
+  }
+
+  /* The recorder's own rows are not states at their snapshot's time: a snapshot carries his player state as of
+   * ps.commandTime, the time of the last command the server ran for him, and that advances by 47, 49, 55 or 57 ms from
+   * one 50 ms snapshot to the next (his client's 8 ms frames against the server's 50 ms). Placed at the snapshot times
+   * he moves 0.81 .. 1.15 times as fast as he did, changing with every snapshot - a stutter of the first-person camera.
+   *
+   * 1. His rows go where their command time is: t = commandTime - t0 + lag. The lag (serverTime - commandTime, 80 - 90 ms
+   *    of ping and interpolation) is one whole number over long stretches: the median over LAG_WINDOW_MS, followed only
+   *    when it has moved by LAG_BAND_MS, a millisecond per row. So on average the rows stay at their snapshots' times
+   *    - against the other players, the events and the kills, which are on snapshot time - and their spacing is the
+   *    command times'. Left on their snapshot time: the rows of a dead player (nothing is drawn from them, and a
+   *    death must not come before its kill), a commandTime the server set itself (ClientSpawn: level.time,
+   *    game_mp/g_client_mp.cpp:412-415 - no lag at all) and the rows of a stalled connection (no new command for
+   *    LAG_STALL_MS: the same state snapshot after snapshot, which would all fall on one moment). The times stay
+   *    strictly increasing and inside the map's window. P.snap keeps the rows' snapshot times: the join to what is
+   *    stored per snapshot (psWeapon, psAim, psHud, psCommandTime).
+   *
+   * 2. Between two of his living rows that both came from his client's archive (collect.js ArchiveFrames: the server
+   *    confirmed the prediction at both ends) the frames of that archive are his path at 125 Hz - what he saw, where
+   *    the rows give a chord of 50 ms. They are stored with the positions as P.archive, on the same time base (linear
+   *    between the two rows' times): t (replay ms), x, y, z, yaw, pitch, vz (the velocity's, to tell a stair step
+   *    from a fall), bob (bobCycle), moveDir (movementDir) and link (1: the next frame continues this one - the same
+   *    stretch). Match.sampleInto (js/app/match.js) reads origin and angles from them wherever a frame with a link
+   *    is around the time, and from the rows elsewhere: dead, spectating, following another player, after a prediction
+   *    miss (the server sent the origin), over gaps. */
+  function recorderTrack(P, cmd, keep, F, t0, tMin, tMax) {
+    const PF = C4.collect.PF, n = P.t.length;
+    // his player state's rows among the kept ones: index, command time, archive frame (-1: none)
+    const row = [], ct = [], frame = [];
+    for (let e = 0, k = 0; e < cmd.row.length; e++) {
+      while (k < n && keep[k] < cmd.row[e]) k++;
+      if (k < n && keep[k] === cmd.row[e]) { row.push(k); ct.push(cmd.ct[e]); frame.push(cmd.frame[e]); }
+    }
+    const m = row.length;
+    if (!m) return;
+    P.snap = P.t.slice();
+    const snapT = new Int32Array(m), rowLag = new Int32Array(m);
+    for (let e = 0; e < m; e++) { snapT[e] = P.t[row[e]]; rowLag[e] = Math.max(0, Math.min(LAG_MAX_MS, snapT[e] + t0 - ct[e])); }
+    // (the median of the rows within the window around row e: their lags counted per millisecond)
+    const onCmd = new Uint8Array(m), counts = new Uint16Array(LAG_MAX_MS + 1);
+    for (let e = 0, a = 0, b = 0, lag = 0; e < m; e++) {
+      const s = snapT[e];
+      for (; snapT[a] < s - LAG_WINDOW_MS / 2; a++) counts[rowLag[a]]--;
+      for (; b < m && snapT[b] <= s + LAG_WINDOW_MS / 2; b++) counts[rowLag[b]]++;
+      let med = 0;
+      for (let below = counts[0], half = (b - a) >> 1; below <= half; below += counts[med]) med++;
+      if (e === 0 || s - snapT[e - 1] > TRACK_GAP_MS) lag = med;
+      else if (med - lag >= LAG_BAND_MS) lag++;
+      else if (lag - med >= LAG_BAND_MS) lag--;
+      const late = s + t0 - ct[e] - lag;           // how far this row's command is behind the lag's
+      if ((P.flags[row[e]] & PF.DEAD) || late < -LAG_SERVER_SET_MS || late > LAG_STALL_MS) continue;
+      // (not back onto a row that stayed on its snapshot's time: only two states of one command share a moment)
+      if (row[e] > 0 && s - late <= P.t[row[e] - 1] && !(e > 0 && onCmd[e - 1] && row[e - 1] === row[e] - 1)) continue;
+      P.t[row[e]] = s - late; onCmd[e] = 1;
+    }
+    for (let k = 0; k < n; k++) { const lo = k ? P.t[k - 1] + 1 : tMin; if (P.t[k] < lo) P.t[k] = lo; }
+    for (let k = n - 1, hi = tMax; k >= 0 && P.t[k] > hi; k--, hi--) P.t[k] = hi;
+
+    // the stretches of client frames: from row e to the next, both his own frames, the command times rising
+    const covered = new Uint8Array(m);
+    let count = 0;
+    for (let e = 0; e + 1 < m; e++) {
+      const k = row[e], dc = ct[e + 1] - ct[e];
+      if (row[e + 1] !== k + 1 || !onCmd[e] || !onCmd[e + 1] || frame[e] < 0 || frame[e + 1] <= frame[e]) continue;
+      if (dc > TRACK_GAP_MS || snapT[e + 1] - snapT[e] > TRACK_GAP_MS) continue;
+      let ok = true;
+      for (let j = frame[e] + 1; j <= frame[e + 1] && ok; j++) {
+        ok = F.ct[j] > F.ct[j - 1] && Number.isFinite(F.x[j] + F.y[j] + F.z[j] + F.yaw[j] + F.pitch[j]);
+      }
+      if (!ok) continue;
+      covered[e] = 1;
+      count += frame[e + 1] - frame[e] + (e > 0 && covered[e - 1] ? 0 : 1);
+    }
+    if (!count) return;
+    const A = { t: new Float64Array(count), x: new Float32Array(count), y: new Float32Array(count), z: new Float32Array(count),
+      yaw: new Float32Array(count), pitch: new Float32Array(count), vz: new Float32Array(count),
+      bob: new Uint8Array(count), moveDir: new Int8Array(count), link: new Uint8Array(count) };
+    let w = 0;
+    for (let e = 0; e + 1 < m; e++) {
+      if (!covered[e]) continue;
+      const ta = P.t[row[e]], tb = P.t[row[e] + 1], last = frame[e + 1], more = e + 2 < m && covered[e + 1];
+      // (the frame of row e is already there as the last one of the stretch before)
+      for (let j = frame[e] + (e > 0 && covered[e - 1] ? 1 : 0); j <= last; j++, w++) {
+        A.t[w] = j === last ? tb : ta + (F.ct[j] - ct[e]) * (tb - ta) / (ct[e + 1] - ct[e]);
+        A.x[w] = F.x[j]; A.y[w] = F.y[j]; A.z[w] = F.z[j]; A.yaw[w] = F.yaw[j]; A.pitch[w] = F.pitch[j]; A.vz[w] = F.vz[j];
+        A.bob[w] = F.bob[j]; A.moveDir[w] = F.moveDir[j];
+        A.link[w] = j < last || more ? 1 : 0;
+      }
+    }
+    P.archive = A;
   }
 
   /** K / D of one kill - THE rule of the scoreboard (only kills of phase "live" count; the caller

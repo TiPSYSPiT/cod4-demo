@@ -1,5 +1,5 @@
 /* Demo container reader: records, server messages, gamestate, snapshots.
- * Port of python/cod4demo/parser.py. DOM-free; results are delivered to a
+ * Port of the 2D viewer's Python reference parser, parser.py. DOM-free; results are delivered to a
  * visitor object with optional callbacks:
  *
  *   onProtocol({offset, protocol})

@@ -9,7 +9,7 @@
  * text (textContent / text nodes), never as HTML. */
 
 /** THE settings of demo links: change them here */
-export const DEMO_URL_CONFIG = {
+const DEMO_URL_CONFIG = {
   // the hosts a link may download from: [] = every https:// host; else exact names ('raw.githubusercontent.com') or a
   // leading dot for a domain and its subdomains ('.example.com'). With a list, also narrow index.html's CSP connect-src
   allowedHosts: [],
@@ -20,7 +20,7 @@ export const DEMO_URL_CONFIG = {
 const KEYS = ['demoUrl', 'name', 'autoplay'];
 
 /** a demo link's error: the message and a hint for the user (both plain text) */
-export class DemoUrlError extends Error {
+class DemoUrlError extends Error {
   constructor(message, hint, kind = 'error') { super(message); this.hint = hint; this.kind = kind; }
 }
 
@@ -66,7 +66,7 @@ export function demoName(name, url) {
 /** the first bytes a CoD4 / CoD4X demo starts with (parser/demo.js): a message record - type 0, sequence >= 0, length
  *  4 .. 0x20000 - or a protocol record (type 2, the protocol number, 12 more bytes) followed by a message record.
  *  -> true / false, or null while too few bytes are there to tell */
-export function looksLikeDemo(b, final = false) {
+function looksLikeDemo(b, final = false) {
   const need = b[0] === 2 ? 26 : 9;
   if (b.length < 1 || b.length < need) return final ? false : null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);

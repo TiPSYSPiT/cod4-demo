@@ -57,7 +57,7 @@ export function weaponModelName(table, name, variant = 0) {
 }
 
 /** the knife a player holds in a knife melee with this weapon (worldKnifeModel) or null */
-export function knifeModelName(table, name) {
+function knifeModelName(table, name) {
   const w = weaponEntry(table, name);
   return w ? w.knife || null : null;
 }
@@ -80,10 +80,12 @@ export class Actors {
     this.weaponModels = new Map();               // world model name -> loaded model | null (missing)
     this.weaponTable = null;
     this.runStarts = new Map();                  // client -> per sample the start time of its run (fadeOf)
+    this.easeDeaths = true;                      // a corpse takes over the living model's angle controllers and fades them (updateCorpses)
+    this.deathControllers = new WeakMap();       // a kill's hand-over (animator.js handoverOf) -> the victim's controllers then
+    this.corpseRest = new WeakMap();             // a corpse's character -> the rest pose of its head's own bones (playCorpse)
     this.onNotice = onNotice || (() => {});
     this.mode = 'simple';
     this.failed = new Map();           // model name -> reason
-    this.requested = new Set();
     this.M = match;
     this.layer = labelLayer;
     this.root = new THREE.Group();
@@ -254,12 +256,14 @@ export class Actors {
     return this.modelAt(weaponModelName(this.weaponTable, this.M.weaponName(index, t), variant));
   }
 
-  /** a world weapon model by name, loaded on first use (null while loading / missing) */
+  /** a world weapon model by name, loaded on first use (null while loading / missing); with its last LOD distance
+   *  (weapons.json lodDist): beyond it the game does not draw a held weapon (characters.js held) */
   modelAt(model) {
     if (!model) return null;
     if (!this.weaponModels.has(model)) {
       this.weaponModels.set(model, undefined);
-      this.library.load(model).then(m => { this.weaponModels.set(model, m); if (this.onLoaded) this.onLoaded(); })
+      const far = this.weaponTable && this.weaponTable.lodDist && this.weaponTable.lodDist[model];
+      this.library.load(model).then(m => { if (m && far > 0) m.lodDist = far; this.weaponModels.set(model, m); if (this.onLoaded) this.onLoaded(); })
         .catch(err => { this.weaponModels.set(model, null); console.warn('weapon model', model, err); });
     }
     return this.weaponModels.get(model) || null;
@@ -291,7 +295,9 @@ export class Actors {
     // the team's shape (▲ the blue team, ◆ the red one) on the X-Ray badge: readable without the colours
     const team = (this.M.d.players.find(p => p.client === cl) || {}).team, app = this.M.app;
     if ((team === 'A' || team === 'B') && app) label.dataset.mark = team === app.blueTeam ? '▲' : '◆';
-    this.layer.append(label);
+    // (before the bomb sites' labels, effects.js setSites: those stay the last ones, drawn over a name - as when the map
+    // arrived after the players' labels, which it no longer always does)
+    this.layer.insertBefore(label, this.layer.querySelector(':scope > .site'));
     const teamRing = new THREE.Mesh(this.teamRingGeo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.85, depthWrite: false }));
     teamRing.renderOrder = 4;
     it = { cl, group, body, aim, ring, fire, label, color, teamRing, visible: false, pos: new THREE.Vector3(), eye: new THREE.Vector3(), sample: null };
@@ -407,7 +413,22 @@ export class Actors {
    *  the demo has them, playing the death animation the server chose; a kill whose corpse the demo does not
    *  hold: the death the game picks for the victim's movement, dropped and moved like the server's against
    *  the map (opts.tracer: fx.js) - every one until the round ends. Corpse characters are reused through a
-   *  pool per body + head. */
+   *  pool per body + head.
+   *  A death: the corpse first plays what the living model played, the death animation blending in over the game's
+   *  blend time (d.layers, animator.js blendIn - as the game, which hands the player's animation tree to the corpse).
+   *  While it does (d.live, the living share w going from 1 to 0):
+   *   - the place: the corpse starts where the living model stood and reaches its own place with the blend. The
+   *     samples do not interpolate a victim into his death, so the living model stands up to a snapshot of his
+   *     movement behind the corpse's first place. (The game shows no such step: it draws the entities of the next
+   *     snapshot, CG_AddPacketEntities, cgame_mp/cg_ents_mp.cpp:714-734 - a new corpse a snapshot before its drop
+   *     time, on its TR_GRAVITY trajectory evaluated before its start, bgame/bg_misc.cpp:1453-1458: about where the
+   *     player was last drawn.)
+   *   - the angle controllers (easeDeaths; not the game's): the game blends only the animations. It draws a corpse
+   *     without the player's controllers (CG_DoControllers has a case for ET_PLAYER, none for a corpse,
+   *     cgame_mp/cg_pose_mp.cpp:210-235; CG_Corpse never sets them up, cg_players_mp.cpp:449-499), so the spine's
+   *     bend to the view pitch, the legs' turn against the view and the lean are gone in the frame of the death.
+   *     Here they fade with the living share instead, so the corpse starts exactly as the living model was drawn
+   *     and nothing steps. With easeDeaths off: the game's cut. */
   updateCorpses(t, opts) {
     if (this.animator) this.animator.setTracer(opts.tracer, opts.scripts);
     const want = this.mode === 'models' && this.animReady ? this.animator.corpsesAt(t).filter(d => opts.shown.has(d.cl)) : [];
@@ -431,12 +452,63 @@ export class Actors {
       h.shown = !!ch;
       if (!ch) continue;
       ch.group.visible = true;
-      ch.group.position.set(d.x, d.y, d.z);
+      const live = d.live;
+      const x = live ? d.x + live.dx * live.w : d.x, y = live ? d.y + live.dy * live.w : d.y, z = live ? d.z + live.dz * live.w : d.z;
+      ch.group.position.set(x, y, z);
       ch.group.rotation.set(0, 0, d.yaw * D2R);
-      this.play(ch, [{ key: d.key, weight: 1, time: d.time }], 0, 'stand');
+      this.playCorpse(ch, d.layers || [{ key: d.key, weight: 1, time: d.time }]);
+      if (live && this.easeDeaths) ch.applyControllers(this.fadedControllers(live, d.yaw));
       ch.setWeapon(null);
-      this.lightCharacter(ch, d.x, d.y, d.z, 'prone');
+      this.lightCharacter(ch, x, y, z, 'prone');
     }
+  }
+
+  /** play a corpse's layers. three.js mixes the layers of a bone one after the other, each slerped in by its share of
+   *  the weight so far (PropertyMixer.accumulate), in the order their actions were first played on the character
+   *  (AnimationMixer._lendAction) - with three or more layers on a bone, as while a death blends in over a legs and a
+   *  torso animation, the pose depends on that order, and so on what else the character played before (a corpse's
+   *  character comes from the pool). So that the time alone gives the pose, several layers go to the mixer in a fixed
+   *  order (by name; a torso layer after the legs layer of its name): where the character's actions are not in that
+   *  order yet (one is new to it, or was first played out of turn), its animation state starts anew (Character.animate
+   *  builds it from the rest pose - the head's own bones, which it does not reset, are set back here) and the actions
+   *  are made in that order. A single layer needs none of this. */
+  playCorpse(ch, layers) {
+    const order = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : (a.torso ? 1 : 0) - (b.torso ? 1 : 0);
+    const list = (layers.length > 1 ? layers.slice().sort(order) : layers).map(l => ({ clip: this.anims.clip(l.key, ch, !!l.torso), weight: l.weight, time: l.time })).filter(l => l.clip);
+    if (!list.length) { ch.pose('stand', 0); return; }
+    if (!ch.mixer && !this.corpseRest.has(ch)) {
+      // (before its first animation: the head's own bones are at rest)
+      this.corpseRest.set(ch, ch.headMesh ? ch.headMesh.skeleton.bones.filter(b => ch.byName.get(b.name) !== b).map(b => ({ b, p: b.position.clone(), q: b.quaternion.clone() })) : []);
+    }
+    if (ch.mixer && list.length > 1) {
+      let n = 0;
+      for (const clip of ch.actions.keys()) if (n < list.length && clip === list[n].clip) n++;
+      if (n < list.length) {
+        for (const o of this.corpseRest.get(ch)) { o.b.position.copy(o.p); o.b.quaternion.copy(o.q); }
+        ch.mixer = null; ch.mixed = null;
+      }
+    }
+    ch.animate(list, 0, 'stand');
+  }
+
+  /** the living model's angle controllers as his corpse still shows them (live: animator.js blendIn): the
+   *  controllers' state when he died (controllers.js, his last sample carried on to the kill), times the living
+   *  share live.w -> {angles, tag, offset} for Character.applyControllers (a scratch object). The root is taken
+   *  against the corpse's own yaw, which is not the living model's last one (the view turned on in the snapshot of
+   *  the death): its yaw is the living model's yaw + the legs' turn - the corpse's yaw, its offset (the lean's shift)
+   *  is turned from the living model's frame into the corpse's. */
+  fadedControllers(live, yaw) {
+    const h = live.h, w = live.w;
+    let c = this.deathControllers.get(h);
+    if (!c) this.deathControllers.set(h, c = this.controllers.atSample(h.cl, h.j, h.t0));
+    const o = this.fadedScratch || (this.fadedScratch = { angles: new Float32Array(18), tag: new Float32Array(3), offset: new Float32Array(2) });
+    for (let k = 0; k < 18; k++) o.angles[k] = c.angles[k] * w;
+    let turn = (h.yaw + c.tag[1] - yaw) % 360;
+    if (turn > 180) turn -= 360; else if (turn < -180) turn += 360;
+    o.tag[0] = c.tag[0] * w; o.tag[1] = turn * w; o.tag[2] = c.tag[2] * w;
+    const a = (h.yaw - yaw) * D2R, ca = Math.cos(a), sa = Math.sin(a);
+    o.offset[0] = (c.offset[0] * ca - c.offset[1] * sa) * w; o.offset[1] = (c.offset[0] * sa + c.offset[1] * ca) * w;
+    return o;
   }
 
   /** HTML labels above the heads (after the camera moved) */
@@ -526,8 +598,8 @@ export class Actors {
     const ch = it.char, w = ch && it.modelShown && ch.weapon;
     const tag = w && w.userData.model && w.userData.model.bones && w.userData.model.bones.find(b => b.name === tagName);
     if (tag) {
-      w.updateWorldMatrix(true, false);
-      const q = new THREE.Quaternion(...tag.quat), M = new THREE.Matrix4().compose(new THREE.Vector3(...tag.pos), q, new THREE.Vector3(1, 1, 1));
+      ch.updateWorld();                                  // (the weapon's matrix now: characters.js)
+      const q =new THREE.Quaternion(...tag.quat), M = new THREE.Matrix4().compose(new THREE.Vector3(...tag.pos), q, new THREE.Vector3(1, 1, 1));
       M.premultiply(w.matrixWorld);
       const e = M.elements, n = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
       return { origin: [e[12], e[13], e[14]], axis: [n([e[0], e[1], e[2]]), n([e[4], e[5], e[6]]), n([e[8], e[9], e[10]])] };

@@ -28,7 +28,7 @@ const short = url => { try { const u = new URL(url); return u.origin === locatio
  * reason: 'missing' (HTTP 404 / 410), 'http' (another status), 'type' (not served as JavaScript),
  * 'network' (no response), 'unresolved' (a bare specifier the import map does not map)
  */
-export async function checkModuleChain(url, limit = 200) {
+async function checkModuleChain(url, limit = 200) {
   const seen = new Set(), queue = [{ url, via: null }], order = [];
   while (queue.length && seen.size < limit) {
     const { url: u, via } = queue.shift();

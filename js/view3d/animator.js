@@ -20,6 +20,12 @@
  * the demo no longer sends them. The animation's delta is the server's movement of the entity, never
  * applied to the model (the game draws a corpse at its origin, yaw only). The game's angle
  * controllers (legs / torso yaw, pitch, lean, prone slope) are in controllers.js.
+ * A death does not cut to the death animation: the game gives a new corpse the dead player's animation
+ * tree as it stood (CG_ResetEntity, cgame_mp/cg_snapshot_mp.cpp:447-461: CG_CopyCorpseInfo and
+ * XAnimCloneAnimTree for a corpse with the "new" flag 0x80000) and BG_SetNewAnimation then blends the
+ * death animation in over it like any other change of the legs animation - 170 ms from a standing, 250 ms
+ * from a moving one, 400 ms from a crouching or prone one (handoverOf, blendIn). The corpses of kills whose
+ * victim was drawn up to his death are handed over that way here.
  *
  * Phase 2 - the fallback when a sample has no animation state or its clip is not exported:
  *   - locomotion: ground speed and direction (relative to the view yaw) from the positions around
@@ -44,6 +50,9 @@ const STANCE_BLEND_MS = 400;                // a change of stance blends at leas
 const CROUCH_MT = new Set(['idlecr', 'walkcr', 'walkcrbk', 'stumble_crouch_forward', 'stumble_crouch_backward']);   // BG_IsCrouchingAnim
 const PRONE_MT = new Set(['idleprone', 'walkprone', 'walkpronebk']);                                              // BG_IsProneAnim
 const CORPSE_MATCH_MS = 1500;               // a corpse belongs to a kill of its client this close in time
+const SEEN_MS = 150;                        // a victim was drawn up to his death: his last living sample is at most this old (two snapshots)
+const BEFORE_MS = 1e-3;                     // "just before" a kill: at the kill's own time the victim already counts as dead (Match.sampleInto)
+const BLEND_MAX_MS = 1000;                 // no blend of the game lasts as long (the longest: 400 ms): an older corpse is not asked
 const SV_FRAME_MS = 50;                     // a server frame (sv_fps 20): G_RunCorpseMove moves a corpse once per frame
 const CLONE_MAX_VEL = 80;                   // g_clonePlayerMaxVelocity
 const CORPSE_R = 15;                        // the corpse's capsule radius (the player's mins / maxs)
@@ -75,6 +84,8 @@ export class Animator {
     this.runStart = new Map();              // client|field -> first sample index of each run of equal values
     this.tracer = null;                     // the map's obstacles for the simulated corpses (setTracer)
     this.sims = new WeakMap();              // corpse record / kill -> its simulated frames
+    this.handovers = new WeakMap();         // kill -> the living victim's state his corpse blends from (handoverOf)
+    this.corpseKills = [];                  // per corpse record: its kill (corpseRecords)
   }
 
   /** names of all game clips the demo plays (legs / torso of every sample, the corpses' deaths) */
@@ -124,10 +135,10 @@ export class Animator {
     return Math.max(time, min);
   }
 
-  /** ms left of the stance transition running at time t (a legs change between stances started it) */
-  stanceLeft(cl, t) {
+  /** ms left of the stance transition running at time t (a legs change between stances started it); i: the
+   *  sample to look back from (default: the sample at t) */
+  stanceLeft(cl, t, i = upperBound(this.M.d.positions[cl].t, t) - 1) {
     const P = this.M.d.positions[cl], L = this.runs(cl, 'legs');
-    let i = upperBound(P.t, t) - 1;
     for (let n = 0; i > 0 && n < 4; n++) {
       const s = L[i];
       if (s === 0 || t - P.t[s] >= STANCE_BLEND_MS) return 0;
@@ -205,7 +216,7 @@ export class Animator {
   }
 
   /** time (s) of a game animation of run start s (sample index; legs runs) running since startT */
-  clipTime(name, t, startT, dist, cl, s) {
+  clipTime(name, t, startT, cl, s) {
     const c = this.lib.info(name);
     if (cl != null && s != null && this.movingLoop(name)) {
       const P = this.M.d.positions[cl], cum = this.runPhase(cl, s);
@@ -245,22 +256,29 @@ export class Animator {
   }
 
   /** Phase 3: layers from the sample's legsAnim / torsoAnim, or null (no state / clip not ready) */
-  game(cl, t, dist) {
+  game(cl, t) {
     const P = this.M.d.positions[cl], lib = this.lib;
     if (!P || !P.legs || !lib.tree) return null;
     const i = upperBound(P.t, t) - 1;
     if (i < 0) return null;
     const legs = lib.treeName(P.legs[i]);
     if (!legs || !lib.has(legs)) return null;
+    return this.mix(cl, t, this.chain(cl, 'legs', i, t), this.chain(cl, 'torso', i, t), legs);
+  }
+
+  /** the layers of blended legs and torso entries (chain; an entry {name, time, weight} is a clip at a given
+   *  time: a corpse's death animation); legs: the legs animation the torso entries lie over */
+  mix(cl, t, legsChain, torsoChain, legs) {
+    const lib = this.lib;
     // legs: whole body; the same animation in several entries (restarts) counts once, newest time
     const byKey = new Map();
     let sum = 0;
-    for (const e of this.chain(cl, 'legs', i, t)) {
-      const name = lib.treeName(e.value);
+    for (const e of legsChain) {
+      const name = e.name || lib.treeName(e.value);
       if (!name || !lib.has(name)) continue;
       const l = byKey.get(name);
       if (l) l.weight += e.weight;
-      else byKey.set(name, { key: name, weight: e.weight, time: this.clipTime(name, t, e.start, dist, cl, e.s) });
+      else byKey.set(name, { key: name, weight: e.weight, time: e.name ? e.time : this.clipTime(name, t, e.start, cl, e.s) });
       sum += e.weight;
     }
     const out = [...byKey.values()];
@@ -271,12 +289,12 @@ export class Animator {
     // the share p (the mixer normalises the weights per bone).
     const tor = new Map();
     let pLegs = 0;
-    for (const e of this.chain(cl, 'torso', i, t)) {
+    for (const e of torsoChain) {
       const name = lib.treeName(e.value);
       if (!name || name === legs || !lib.has(name)) { pLegs += e.weight; continue; }
       const l = tor.get(name);
       if (l) l.weight += e.weight;
-      else tor.set(name, { key: name, weight: e.weight, time: this.clipTime(name, t, e.start, dist), torso: true });
+      else tor.set(name, { key: name, weight: e.weight, time: this.clipTime(name, t, e.start), torso: true });
     }
     for (const l of tor.values()) { l.weight = l.weight / Math.max(pLegs, 1e-3); out.push(l); }
     return out;
@@ -361,7 +379,7 @@ export class Animator {
   alive(cl, t, s, stance) {
     if (!this.lib.meta) return null;
     const dist = this.distance(cl, t, s);
-    const g = this.game(cl, t, dist);
+    const g = this.game(cl, t);
     if (g) { this.source = 'game'; return g; }
     this.source = 'movement';
     const v = this.velocity(cl, t, s), tSec = t / 1000, out = [];
@@ -393,7 +411,9 @@ export class Animator {
   /** the corpses to draw at t: [{id, cl, key, time, x, y, z, yaw, t0, source}] - the corpse entities
    *  of the demo where they are (their trajectory) and, for a kill whose corpse the demo does not hold,
    *  the body simulated from the victim's last movement; every one until the round ends (or the game
-   *  freed it: its entity number taken by another corpse) */
+   *  freed it: its entity number taken by another corpse). While the death animation blends in from the
+   *  living victim (blendIn) also layers (the animations to play instead of key / time) and live (what is
+   *  left of the living model). */
   corpsesAt(t) {
     const M = this.M, out = [], lib = this.lib;
     if (!lib.meta) return out;
@@ -405,15 +425,88 @@ export class Animator {
       const key = lib.treeName(c.legs);
       if (!key || !lib.has(key)) continue;
       const p = this.corpsePos(c, t, key);
-      out.push({ id: 'c' + n, cl: c.client, t0: c.t0, source: 'game', key, time: this.animTime(key, c.animT0, t), x: p[0], y: p[1], z: p[2], yaw: p[3] });
+      const e = { id: 'c' + n, cl: c.client, t0: c.t0, source: 'game', key, time: this.animTime(key, c.animT0, t), x: p[0], y: p[1], z: p[2], yaw: p[3] };
+      const k = this.corpseKills[n];
+      if (k && t - k.t < BLEND_MAX_MS) this.blendIn(e, k, t, this.corpsePos(c, Math.max(c.t0, k.t), key));
+      out.push(e);
     }
     for (const f of this.fallbacks()) {
       if (f.k.t > t) break;
       if (t >= f.until || epoch > f.k.t) continue;
       const d = this.death(f.k, t);
-      if (d) out.push(Object.assign(d, { id: 'k' + f.k.t + '|' + f.k.victim, cl: f.k.victim, t0: f.k.t, source: 'movement' }));
+      if (!d) continue;
+      Object.assign(d, { id: 'k' + f.k.t + '|' + f.k.victim, cl: f.k.victim, t0: f.k.t, source: 'movement' });
+      if (t - f.k.t < BLEND_MAX_MS) { const sim = this.fallbackOf(f.k).sim; this.blendIn(d, f.k, t, [sim.X[0], sim.Y[0], sim.Z[0]]); }
+      out.push(d);
     }
     return out;
+  }
+
+  /** the living victim of kill k as he was drawn just before it - what his corpse blends from - or null when he
+   *  was not (not in the recorder's snapshots then, no animation state): {cl, j (his last living sample), t0 (the
+   *  kill's time), x, y, z, yaw (the living model's place), legs, torso (the animations of that sample; torso null:
+   *  none)} and, for the death animation `key`, ms / torsoMs: the blend times of BG_SetNewAnimation
+   *  (bgame/bg_animation_mp.cpp:1609-1775) for the corpse's two animations, as CG_Corpse runs them on the cloned
+   *  tree (cgame_mp/cg_players_mp.cpp:480). The clone has the death animation as its legs animation and none as its
+   *  torso animation (PlayerCmd_ClonePlayer copies the player state's, game_mp/g_client_script_cmd_mp.cpp:2099-2100;
+   *  a death is played on "both": BG_PlayAnim, bg_animation_mp.cpp:611-615):
+   *    legs   no death animation has a blendtime in mp/playeranim.script and none moves (the DEATH event clears
+   *           moveSpeed, :396-398), so the default applies (:1688-1705): 170 ms from a legs animation without
+   *           movement, 250 ms from one with (moveSpeed != 0: its delta over its length, :2259-2260 - the walk, run,
+   *           sprint, crawl, stumble and ladder loops; no jump, landing, mantle or idle). A death animation
+   *           belongs to no movetype (the EVENTS section sets none, :2668), so after a crouching or prone legs
+   *           animation (BG_IsCrouchingAnim / BG_IsProneAnim) the stance transition's 400 ms apply (:1669-1674,
+   *           1702-1705), as does the rest of one that was running.
+   *    torso  a running torso animation fades out over 200 ms, at least the same minimum (:1676-1681, 1767-1773) */
+  handoverOf(k, key) {
+    let h = this.handovers.get(k);
+    if (h === undefined) {
+      h = null;
+      const M = this.M, lib = this.lib, cl = k.victim, P = M.d.positions[cl];
+      const s = P && P.legs && lib.tree ? M.sampleInto(cl, k.t - BEFORE_MS, {}) : null;
+      if (s && s.age <= SEEN_MS) {
+        const j = upperBound(P.t, k.t - BEFORE_MS) - 1, legs = lib.treeName(P.legs[j]);
+        if (legs) h = { cl, j, t0: k.t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, legs, torso: lib.treeName(P.torso[j]), key: null, ms: 0, torsoMs: 0 };
+      }
+      this.handovers.set(k, h);
+    }
+    if (h && h.key !== key) {
+      const left = this.stanceOf(key) !== this.stanceOf(h.legs) ? STANCE_BLEND_MS : this.stanceLeft(h.cl, k.t, h.j);
+      h.key = key;
+      h.ms = this.blendMs(key, h.legs, left);
+      h.torsoMs = h.torso ? this.blendMs(null, h.torso, left) : 0;
+    }
+    return h;
+  }
+
+  /** a corpse entry e (corpsesAt) of kill k while its death animation blends in. The game does not cut to the
+   *  death animation: a new corpse takes over the dead player's animation tree with everything that plays in it
+   *  (CG_ResetEntity, cgame_mp/cg_snapshot_mp.cpp:447-461) and BG_SetNewAnimation fades that out linearly while
+   *  the death animation fades in (XAnimClearTreeGoalWeights / XAnimSetCompleteGoalWeight,
+   *  bg_animation_mp.cpp:1724-1744; the old animations play on meanwhile). So for the blend time (handoverOf):
+   *    e.layers  the living victim's layers at the kill - his blend of legs and torso runs as it stood then, the
+   *              clips playing on - with the weight 1 - f, the death animation with f
+   *    e.live    {h (handoverOf), w: 1 - f, dx, dy, dz: the living model's place relative to the corpse's (p0) at
+   *              the kill}: for what the animations do not carry (actors.js updateCorpses: the model's place, the
+   *              angle controllers)
+   *  All of it follows from the kill and t alone. */
+  blendIn(e, k, t, p0) {
+    const h = this.handoverOf(k, e.key), dt = t - k.t;
+    if (!h || dt >= Math.max(h.ms, h.torsoMs) || !this.lib.has(h.legs)) return;
+    const f = Math.max(0, Math.min(1, dt / h.ms));
+    const legs = this.chain(h.cl, 'legs', h.j, k.t);
+    for (const l of legs) l.weight *= 1 - f;
+    legs.push({ name: e.key, time: e.time, weight: f });
+    // the torso animation fades to none; without one a fade-out that was running goes on
+    let torso;
+    if (h.torso) {
+      const g = Math.max(0, Math.min(1, dt / h.torsoMs));
+      torso = this.chain(h.cl, 'torso', h.j, k.t);
+      for (const l of torso) l.weight *= 1 - g;
+      torso.push({ value: 0, weight: g });
+    } else torso = this.chain(h.cl, 'torso', h.j, t);
+    e.layers = this.mix(h.cl, t, legs, torso, h.legs);
+    if (f < 1) e.live = { h, w: 1 - f, dx: h.x - p0[0], dy: h.y - p0[1], dz: h.z - p0[2] };
   }
 
   /** the map's obstacles for the corpses without demo data (fx.js tracer: the render world and the props'
@@ -432,11 +525,14 @@ export class Animator {
 
   /** the demo's corpse records, prepared once: until (the end of the round, or the next corpse in its entity
    *  slot - the game frees the farthest of its 8 corpses for a new one), animT0 (when its death animation
-   *  started: the clone's drop time; -Infinity = it lay there before the recorder saw it: the end pose) */
+   *  started: the clone's drop time; -Infinity = it lay there before the recorder saw it: the end pose); and
+   *  this.corpseKills: per record the kill it is the new corpse of, else null (only that one blends in from the
+   *  living player) */
   corpseRecords() {
     const M = this.M, C = M.d.corpses || [];
     if (this.preparedCorpses === C) return C;
     const kills = (M.d.kills || []).filter(k => k.victim < 64);
+    const K = this.corpseKills = new Array(C.length).fill(null);
     const lastKill = (cl, t) => { let best = null; for (const k of kills) { if (k.t > t) break; if (k.victim === cl) best = k; } return best; };
     for (let n = 0; n < C.length; n++) {
       const c = C[n], b = upperBound(M.bounds, c.t0);
@@ -450,7 +546,7 @@ export class Animator {
       // a new corpse: the game plays its death from the start only when it is new to the client; a body that
       // was already lying there when it came into view shows the end pose (BG_SetNewAnimation, flag 0x40)
       const s0 = c.states && c.states[0];
-      if (k && c.t0 - k.t < CORPSE_MATCH_MS) c.animT0 = s0 && GRAVITY_TR.has(s0[1]) && Math.abs(s0[2] - k.t) < 500 ? s0[2] : k.t;
+      if (k && c.t0 - k.t < CORPSE_MATCH_MS) { c.animT0 = s0 && GRAVITY_TR.has(s0[1]) && Math.abs(s0[2] - k.t) < 500 ? s0[2] : k.t; K[n] = k; }
       else c.animT0 = -Infinity;
     }
     this.preparedCorpses = C;

@@ -1,14 +1,16 @@
 /* 3D view: the exported map (or the minimap as ground plane), players, effects and four camera
  * modes, drawn from the shared Replay state - so time, selection and filters carry over from 2D. */
 import * as THREE from 'three';
-import '../c4/ui/killfeed.js';                     // C4.killfeed (a classic script, loaded here: see the file)
-import { loadWorld, groundPlane, resolveMap, loadTexture } from './mapLoader.js';
+import '../c4/ui/killfeed.js';                     // C4.killfeed (an ES module that installs itself on C4: see the file)
+import { loadWorld, fetchMapFiles, quiet, groundPlane, resolveMap, loadTexture } from './mapLoader.js';
+import { onTextureLoaded, frameDrawn } from './textures.js';
+import { loadDataManifest } from './data.js';
 import { Actors, EYE, stanceOf, forward } from './actors.js';
 import { Effects } from './effects.js';
 import { Cameras, MODES } from './cameras.js';
 import { AuditView } from './audit.js';
 import { CharacterLibrary, AnimationLibrary } from './characters.js';
-import { SUN, PROBES, SPECULAR, installGameFog } from './lighting.js';
+import { SUN, PROBES, setSpecular, installGameFog } from './lighting.js';
 import { SunShadows, castShadows, STATIC_LAYER, DYNAMIC_LAYER } from './shadows.js';
 import { GRAPHICS, graphics, urlGraphics, setGraphics } from './graphics.js';
 import { DEFAULTS, DISPLAY_KEYS, CAMERA_KEY, displaySwitch, clearOptions } from '../app/defaults.js';
@@ -24,6 +26,7 @@ import { MapMarks } from './mapMarks.js';
 import { WorldWeapons } from './worldWeapons.js';
 import { Tracers } from './tracers.js';
 import { GameHud } from './hud.js';
+import { HudFrame } from './hudFrame.js';
 import { InfoHint, fadeHint, holdHint } from '../app/infoHint.js';
 
 const C4 = window.C4;
@@ -52,6 +55,38 @@ const store = (key, v) => { try { localStorage.setItem(key, v); } catch (err) { 
 // (the options' defaults and keys: app/defaults.js)
 const K = DISPLAY_KEYS, DISPLAY = DEFAULTS.display;
 const BOB_MAX = 8;                               // bg_bobMax
+
+/* ---------- the map's files, asked for at once - and ahead of the view ---------- */
+const soundOff = () => new URLSearchParams(location.search).get('sound') === 'off';
+/** Everything of map `name` (an exported map: resolveMap) that needs neither the renderer nor the demo, asked for together:
+ *  the map's own files (mapLoader.js fetchMapFiles), its sounds and its effects - these two were asked for only after the
+ *  whole map was there. gfx: graphics(). -> {name, key (the options the files depend on), map, sound, fx} */
+const filesKey = gfx => [gfx.lighting !== 'scene', !soundOff(), gfx.fx !== 'off'].join();
+function startFiles(name, gfx) {
+  const gameLighting = gfx.lighting !== 'scene', sound = !soundOff(), fx = gfx.fx !== 'off';
+  const map = fetchMapFiles(name, { gameLighting });
+  return { name, key: filesKey(gfx), map,
+    sky: quiet(map.info.then(info => (info.sky ? Sky.load('maps3d/' + name + '/', info.sky) : null))),
+    sound: sound ? quiet(SoundSystem.load(name)) : null, fx: fx ? quiet(FxSystem.fetch('maps3d/' + name + '/')) : null };
+}
+let early = null, earlySeq = 0;
+/** The demo's map is known while the demo is still analysed (main.js; js/c4/analysis/build.js names the map of the first
+ *  map load as soon as it is read): its files are on their way when the 3D view starts. raw: the demo's map name. A demo
+ *  whose main map turns out to be another one (a map change in the recording) loads that map's files as before. */
+export async function prefetch3d(raw) {
+  const seq = ++earlySeq;
+  let name = null;
+  try { name = await resolveMap(raw); } catch (err) { name = null; }
+  // (not when a view took its files meanwhile, or another demo was opened)
+  if (name && seq === earlySeq) early = startFiles(name, graphics());
+}
+/** the 3D view's shared lists, asked for with its code (main.js: before a demo is opened) */
+export function warm3d() {
+  loadDataManifest();
+  resolveMap('').catch(() => null);
+}
+// the viewer's controls that lie over the 3D canvas (index.html: one element each) - the HUD's safe area (uiInsets)
+const UI_IDS = ['rail', 'overview', 'drawer', 'drawer-open', 'controls'];
 // the players' view lines, the team rings at the models' feet, the enemies' names
 const ACTOR_SWITCHES = ['viewLines', 'rings', 'enemyNames'];
 
@@ -81,6 +116,9 @@ export class View3D {
     this.stage.append(this.camHint);
 
     const scene = this.scene = new THREE.Scene();
+    // (the scene itself never moves: with its matrix composed anew in every update of the matrices - two a frame - three.js
+    // would multiply the matrix of every object below it again, the map's static meshes too; see load)
+    scene.matrixAutoUpdate = false;
     scene.background = new THREE.Color(0x0b0b0c);
     this.camera = new THREE.PerspectiveCamera(60, 1, R_ZNEAR, 80000);
     const hemi = new THREE.HemisphereLight(0xdde6f0, 0x3a3328, 1.6);
@@ -111,6 +149,12 @@ export class View3D {
     this.feedAssets = null;
     C4.killfeed.ready().then(a => { this.feedAssets = a; this.needsRender = true; });
     this.needsRender = true;
+    // (a texture's image arrived - also a specular map after Specular Lighting was switched on: a frame, also while paused.
+    // At most four a second for this: a map's ~800 images arrive over seconds, and a frame for each took the main thread
+    // from the map's other loading work - the effects' traces were ready 2 s later)
+    this.offTextures = onTextureLoaded(() => {
+      if (!this.texTimer) this.texTimer = setTimeout(() => { this.texTimer = 0; this.needsRender = true; }, 250);
+    });
     this.cams = new Cameras(this.camera, this.renderer.domElement, () => { this.needsRender = true; });
     this.xray = new XRay(this.renderer);
     this.buildToolbar();
@@ -129,6 +173,7 @@ export class View3D {
     this.characters.viewModels().then(t => { this.hud.table = t; this.needsRender = true; }).catch(() => null);
     this.hudCanvas = el('canvas', { class: 'hud-canvas', 'aria-hidden': 'true' });
     this.stage.append(this.hudCanvas);
+    this.hudFrame = new HudFrame(this.hudCanvas);       // (the canvas is drawn only when its picture changes: hudFrame.js)
     this.setHud(displaySwitch('hud'));
     // the start: the camera of defaults.js (POV: first person without a selected player - the demo's own view, the
     // recorder's eyes or the player they followed then); the viewer's own choice wins
@@ -177,13 +222,19 @@ export class View3D {
         const gfx = graphics();
         // lighting 'scene': players and props lit by the scene lights instead of the game's light grid
         const gameLighting = gfx.lighting !== 'scene';
-        const w = await loadWorld(name, { gameLighting, onProgress: f => { this.info.set('Loading the 3D map ' + name + ' … ' + Math.round(f * 100) + ' %', { open: true }); } });
+        // the map's files, its sounds and effects: asked for together - or on their way already (prefetch3d)
+        let files = early;
+        early = null; earlySeq++;
+        if (!files || files.name !== name || files.key !== filesKey(gfx)) files = startFiles(name, gfx);
+        const w = await loadWorld(name, { gameLighting, files: files.map, onProgress: f => { this.info.set('Loading the 3D map ' + name + ' … ' + Math.round(f * 100) + ' %', { open: true }); } });
         this.world = w;
         this.applyGraphics('decals', gfx.decals);
+        // (nor does the map: its meshes and props keep their world matrices - each computed once, when it is added)
+        w.group.matrixAutoUpdate = false;
         this.scene.add(w.group);
         this.scene.background = new THREE.Color(0x8ea2b4);
         // the map's sky (sky.js; the flat colour until it is loaded / without one)
-        if (w.info.sky) Sky.load('maps3d/' + name + '/', w.info.sky).then(sky => {
+        if (w.info.sky) files.sky.then(sky => {
           if (!sky || this.world !== w) return;
           this.sky = sky; this.scene.add(sky.mesh); this.needsRender = true;
         }).catch(err => console.warn('sky not loaded:', err));
@@ -240,8 +291,8 @@ export class View3D {
         // effects 'off': none, 'ambient' / 'demo': only those
         const fxOpt = gfx.fx;
         // the sounds (sound.js; ?sound=off: none): the world impacts come from the effects' traces
-        if (new URLSearchParams(location.search).get('sound') !== 'off') {
-          SoundSystem.load(name).then(snd => {
+        if (files.sound) {
+          files.sound.then(snd => {
             if (!snd || this.world !== w) return;
             this.sound = snd;
             snd.setDemo(this.M, this.fx);
@@ -258,7 +309,7 @@ export class View3D {
         }
         if (fxOpt !== 'off') {
           // (a Promod demo: the effects of Promod's weapon files - viewmodels.json, before the demo's effects are set up)
-          Promise.all([FxSystem.load('maps3d/' + name + '/', w.lightGrid, w.info.lights, w.info.sun && w.info.sun.index != null ? w.info.sun.index : 1),
+          Promise.all([FxSystem.load('maps3d/' + name + '/', w.lightGrid, w.info.lights, w.info.sun && w.info.sun.index != null ? w.info.sun.index : 1, files.fx),
             isPromod(this.M) ? this.characters.viewModels() : null]).then(([fx, vmt]) => {
             if (!fx || this.world !== w) return;
             fx.marksShown = graphics().marks !== 'off';
@@ -290,8 +341,11 @@ export class View3D {
         // the game's sun shadow map (shadows.js): world, props and players cast (graphics: sun shadows)
         if (w.lightGrid && gfx.shadows !== 'off') {
           this.shadows = this.shadows || new SunShadows(this.renderer);
+          this.shadows.depthMats.beforeStatic = () => { if (this.world && this.world.props) this.world.props.uncull(); };
+          // (every moving caster is below one of these: shadows.js)
+          this.movers = [this.actors.root, this.scriptModels.group, this.worldWeapons.group];
           castShadows(w.mesh);
-          if (w.props) { castShadows(w.props.high); castShadows(w.props.low); }
+          if (w.props) { castShadows(w.props.high); castShadows(w.props.mid); castShadows(w.props.low); }   // (mid: the dynamic entities' LODs between)
         }
         this.updateHint();
       } catch (err) {
@@ -371,7 +425,7 @@ export class View3D {
     this.propsSel = el('select', { onchange: e => this.setPropsMode(e.target.value, true) },
       el('option', { value: 'high' }, 'Models'), el('option', { value: 'low' }, 'Models (low detail)'),
       el('option', { value: 'boxes' }, 'Boxes'), el('option', { value: 'off' }, 'Off'));
-    this.propsRow = selectRow('Props', this.propsSel, "Static models (props): the real models (the game's detail level by distance, or the lowest everywhere), see-through boxes of their bounds (foliage in green), or none");
+    this.propsRow = selectRow('Props', this.propsSel, "Static models (props) and the map's dynamic entities (bottles, cans, crates - where the map places them): the real models (the game's detail level by distance, or the lowest everywhere), see-through boxes of their bounds (foliage in green), or none");
     this.propsRow.hidden = true;
     this.playersSel = el('select', { onchange: e => this.setPlayersMode(e.target.value, true) },
       el('option', { value: 'simple' }, 'Simple'), el('option', { value: 'models' }, 'Models'));
@@ -484,7 +538,7 @@ export class View3D {
       });
     }
     if (key === 'marks' && this.fx) this.fx.marksShown = value !== 'off';     // fx_marks (fx.js drawMarks)
-    if (key === 'specular') SPECULAR.on.value = value === 'on' ? 1 : 0;       // r_specular (lighting.js: a uniform)
+    if (key === 'specular') setSpecular(value === 'on');       // r_specular (lighting.js: a uniform; the specular maps load when on)
     this.needsRender = true;
   }
   /** every Display, Sound and Graphics option back to app/defaults.js: the saved choices forgotten, the live ones applied at
@@ -601,7 +655,9 @@ export class View3D {
     const propsText = !p ? 'no props' : p.mode === 'off' ? 'props off'
       : p.mode === 'boxes' ? p.instanceCount + ' props as boxes'
       : p.instanceCount + ' props (' + p.modelCount + ' models' + (p.fallbackModels.length ? ', ' + p.fallbackModels.length + ' as boxes' : '') + ', ' + k(p.triangles) + ' triangles' + (p.mode === 'low' ? ', low detail' : '') + ')';
-    this.info.set('Map: ' + this.mapName + ' (' + k(w.info.triangleCount) + ' triangles, ' + propsText + '; loaded in ' +
+    // (the map's dynamic entities - bottles, cans, crates the game's client pushes around - are drawn with the props, where the map places them)
+    const dynText = p && p.dynCount && p.mode !== 'off' ? ', ' + p.dynCount + ' dynamic entities' : '';
+    this.info.set('Map: ' + this.mapName + ' (' + k(w.info.triangleCount) + ' triangles, ' + propsText + dynText + '; loaded in ' +
       ((w.worldMs + (w.propsMs || 0)) / 1000).toFixed(1) + ' s). Extracted from the game files.' +
       (this.mapName !== this.M.d.meta.map ? ' Using ' + this.mapName + ' for ' + this.M.d.meta.map + '.' : ''));
   }
@@ -660,6 +716,7 @@ export class View3D {
     this.renderer.setSize(r.width, r.height, false);
     const dpr = this.renderer.getPixelRatio();
     this.hudCanvas.width = Math.round(r.width * dpr); this.hudCanvas.height = Math.round(r.height * dpr);
+    this.hudFrame.reset();                         // (setting the size emptied the canvas)
     this.camera.aspect = r.width / r.height;
     this.camera.updateProjectionMatrix();
     this.needsRender = true;
@@ -839,7 +896,7 @@ export class View3D {
       this.scene.updateMatrixWorld();
       this.scene.matrixWorldAutoUpdate = false;
       try {
-        this.shadows.update(this.scene, this.shadowCenter(), SUN.dir.value, this.camera, this.world && this.world.info.lights, shadowDt);
+        this.shadows.update(this.scene, this.shadowCenter(), SUN.dir.value, this.camera, this.world && this.world.info.lights, shadowDt, this.movers);
       } finally { this.scene.matrixWorldAutoUpdate = true; }
     }
     if (this.fx) {
@@ -852,6 +909,8 @@ export class View3D {
       const mz = cl => { const f = this.actors.muzzle(cl); return f ? f.origin : null; };
       this.tracers.update(this.t || 0, this.camera, mz, hideClient, (from) => (this.fx && hideClient != null ? this.fx.ownShots(hideClient, from, this.t || 0) : []));
     }
+    // (the props: only the placements that can be in this camera's picture - props.js)
+    if (this.world && this.world.props) { this.camera.updateMatrixWorld(); this.world.props.cull(this.camera); }
     this.renderer.render(this.scene, this.camera);
     // X-Ray: the players' hidden parts over the finished frame (also in the video export)
     if (this.xrayMode !== 'off') this.xray.render(this.camera, this.actors.xrayTargets(hideClient, this.R.focus));
@@ -859,8 +918,10 @@ export class View3D {
     // the first-person weapon over everything (its own pass, depth cleared: never in a wall), then the
     // crosshair or the scope
     this.viewmodel.render(this.renderer, this.camera);
-    // the game's HUD (first person)
-    this.drawHud(this.hudCanvas.getContext('2d'), this.hudCanvas.width, this.hudCanvas.height, hudClient);
+    frameDrawn();                                 // (textures.js: what this frame did not upload is out of sight)
+    // the game's HUD (first person): noted, and drawn on the canvas when it differs from the picture there (hudFrame.js)
+    this.drawHud(this.hudFrame.begin(), this.hudCanvas.width, this.hudCanvas.height, hudClient);
+    this.hudFrame.end();
     if (!this.exporting) {
       this.actors.projectLabels(this.camera, this.w, this.h, hideClient);
       this.effects.projectLabels(this.camera, this.w, this.h);
@@ -881,12 +942,12 @@ export class View3D {
     const ins = clear ? this.uiInsets(w / Math.max(1, this.hudCanvas.clientWidth || w)) : { l: 0, t: 0, r: 0, b: 0 };
     g.save();
     g.translate(ins.l, ins.t);
-    if (feed) this.feed.draw(g, this.t || 0, { w: w - ins.l - ins.r, h: h - ins.t - ins.b, pov: this.povAt(this.t || 0), assets: this.feedAssets });
+    if (feed) this.feed.draw(g, this.t || 0, { h: h - ins.t - ins.b, pov: this.povAt(this.t || 0), assets: this.feedAssets });
     if (!hud) { g.restore(); return; }
     const s = this.M.sampleAt(cl, this.t || 0);
     const st = this.viewmodel.state;
     // (the whole view in the safe area's coordinates: the hit marker centred on the screen as the game draws it)
-    this.hud.draw(g, w - ins.l - ins.r, h - ins.t - ins.b, this.t || 0, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null, st && st.weapon ? String(st.weapon).toLowerCase() : null,
+    this.hud.draw(g, w - ins.l - ins.r, h - ins.t - ins.b, this.t || 0, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null,
       { x: -ins.l, y: -ins.t, w, h });
     g.restore();
   }
@@ -900,18 +961,29 @@ export class View3D {
     const c = this.renderer.domElement.getBoundingClientRect(), ins = { l: 0, t: 0, r: 0, b: 0 }, gap = 8;
     // (in fullscreen the player bar floats over the view only while the mouse moves: the HUD stays put)
     const fs = !!document.fullscreenElement;
-    for (const sel of ['#rail', '#overview', '#drawer', '#drawer-open', '#controls']) {
-      if (fs && sel === '#controls') continue;
-      for (const e of document.querySelectorAll(sel)) {
-        const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-        if (!r.width || !r.height || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
-        if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) continue;
-        const cand = { l: r.right - c.left, r: c.right - r.left, t: r.bottom - c.top, b: c.bottom - r.top };
-        const edge = Object.keys(cand).reduce((a, b) => (cand[a] <= cand[b] ? a : b));
-        ins[edge] = Math.max(ins[edge], cand[edge] + gap);
-      }
+    // (asked every frame - the controls move and resize with the window, their transitions, their content. Per control: the
+    // element by its id, its place, and - only when it lies over the canvas - its computed style, whose live object is kept)
+    const styles = this.uiStyles || (this.uiStyles = new WeakMap());
+    for (let i = 0; i < UI_IDS.length; i++) {
+      const id = UI_IDS[i];
+      if (fs && id === 'controls') continue;
+      const e = document.getElementById(id);
+      if (!e) continue;
+      const r = e.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) continue;
+      let cs = styles.get(e);
+      if (!cs) styles.set(e, cs = getComputedStyle(e));
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      // the canvas edge the control hugs: the nearest of l, r, t, b (in this order at a tie)
+      const l = r.right - c.left, rt = c.right - r.left, t = r.bottom - c.top, b = c.bottom - r.top;
+      let edge = 'l', v = l;
+      if (rt < v) { edge = 'r'; v = rt; }
+      if (t < v) { edge = 't'; v = t; }
+      if (b < v) { edge = 'b'; v = b; }
+      ins[edge] = Math.max(ins[edge], v + gap);
     }
-    for (const k in ins) ins[k] = Math.round(ins[k] * dpr);
+    ins.l = Math.round(ins.l * dpr); ins.t = Math.round(ins.t * dpr); ins.r = Math.round(ins.r * dpr); ins.b = Math.round(ins.b * dpr);
     return ins;
   }
 
@@ -962,6 +1034,8 @@ export class View3D {
     if (this.matInfo) { this.matInfo.dispose(); this.matInfo = null; }
     if (this.sound) { this.sound.dispose(); this.sound = null; }
     if (this.offArm) this.offArm();
+    this.offTextures();
+    clearTimeout(this.texTimer);
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     this.resizeObserver.disconnect();
     // the shared texture cache keeps its images for the next demo, but each texture's GPU copy of this renderer is

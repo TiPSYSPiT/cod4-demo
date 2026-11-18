@@ -185,7 +185,7 @@
     }
 
     update();
-    return { button, panel, chip, opts: o, info, close: () => setOpen(false), get isOpen() { return open; } };
+    return { button, panel, chip, opts: o, info, close: () => setOpen(false) };
   }
 
   C4.mapHeat = { create, load, DEFAULTS, POV_NOTE };

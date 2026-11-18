@@ -68,13 +68,8 @@ C4.define('weapons', function (C4) {
   }
   /** the S&D bomb (briefcase_bomb_mp): its explosion kills. The defuse kit is another weapon. */
   function isBombWeapon(name) { return plainName(name) === 'briefcase_bomb'; }
-  /** the bomb defuse kit (briefcase_bomb_defuse_mp): carried while defusing, kills nobody */
-  function isDefuseKitWeapon(name) { return plainName(name) === 'briefcase_bomb_defuse'; }
   /** an exploding car (destructible_car): a map entity, not a player weapon */
   function isCarWeapon(name) { return plainName(name) === 'destructible_car'; }
-  /** weapons that are never thrown as a missile (a missile with such a weapon means the weapon list
-   * does not match the weapon indices - tools/selftest) */
-  function isNonMissileWeapon(name) { return isBombWeapon(name) || isDefuseKitWeapon(name) || isCarWeapon(name); }
   // the weapon named by the obituary (never the held weapon guessed for a headshot)
   const obituaryWeapon = kill => (kill && kill.weapon != null && !kill.weaponHeuristic ? kill.weaponName : null);
   /** killed by the bomb explosion */
@@ -84,7 +79,7 @@ C4.define('weapons', function (C4) {
 
   /**
    * THE rule for a frag grenade kill ("nade"), used by the scoreboard (Nade K / Nade D), Round by
-   * Round, the JSON export and tools/selftest: the weapon named by the obituary (never the held
+   * Round and the JSON export: the weapon named by the obituary (never the held
    * weapon guessed for a headshot) is frag_grenade_mp. The name must come from the weapon list of
    * the map loaded at the time of the kill (DemoData resolves it so). Who gets what is up to the
    * caller: killer -> Nade K unless team kill / suicide, victim -> Nade D always.
@@ -342,7 +337,7 @@ C4.define('weapons', function (C4) {
     return lab;
   }
 
-  C4.weapons = { label, grenadeKind, isFragNade, isFragGrenadeKill, isBombWeapon, isDefuseKitWeapon, isCarWeapon,
-    isNonMissileWeapon, isBombKill, isCarKill, killWeapon, MOD_LABELS: MOD,
+  C4.weapons = { label, grenadeKind, isFragNade, isFragGrenadeKill, isBombWeapon, isCarWeapon,
+    isBombKill, isCarKill, killWeapon, MOD_LABELS: MOD,
     ICONS, ICON_DIR, KILL_ICON, MOD_ICON, baseWeapon, weaponIcon, killIcons, killText };
 });

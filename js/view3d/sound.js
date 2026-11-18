@@ -1,9 +1,10 @@
 /* The game's sounds, played with the replay (Web Audio) and rendered for the MP4 export.
  *
  * Data (tools/export/sound_export.py): maps3d/_sound/aliases.json (what every map shares: the
- * client code's aliases, the weapons', the gametype scripts', the channel table, the falloff curves)
+ * client code's aliases, the weapons', the gametype scripts', the channel table, the falloff curves;
+ * "promod": Promod's own aliases, used over the stock ones for a Promod server's demo)
  * and maps3d/<map>/sounds.json (the map zone's own aliases, the createfx loop sounds, the ambient
- * track); the audio in maps3d/_sound - IMA ADPCM WAV (decoded here) or MP3 (decodeAudioData).
+ * track); the audio in maps3d/_sound - IMA ADPCM WAV (decoded here), FLAC or MP3 (decodeAudioData).
  *
  * What plays, as the game's client does it (CG_EntityEvent, CG_FireWeapon, CG_BulletHitEvent):
  *   - the players' events: shots (fireSound / fireLastSound; the first-person camera's player:
@@ -29,7 +30,7 @@
  * 500 ms; some aliases start at a random point of their sound. Panned left / right by the listener's
  * (camera's) right vector. The random numbers are seeded per event: seeking and exporting give the
  * same sounds. */
-import { loadDataManifest, dataUrl } from './data.js';
+import { fetchVersioned } from './data.js';
 import { claimAudio } from '../app/audioUnlock.js';
 import { PERK_RATE, PERK_RELOAD, STRETCH } from './viewanim.js';
 
@@ -129,16 +130,48 @@ export function decodeWav(buf) {
   return null;
 }
 
-/** fetch with retries (a local server can drop a request under load; a missing file is not retried) */
-async function fetchRetry(url, tries = 3) {
-  for (let k = 0; ; k++) {
+/** a FLAC file's stream header (STREAMINFO, the first block after "fLaC") -> {rate, channels, bits} or null */
+export function flacInfo(buf) {
+  if (buf.byteLength < 26) return null;
+  const b = new Uint8Array(buf, 0, 26);
+  if (b[0] !== 0x66 || b[1] !== 0x4c || b[2] !== 0x61 || b[3] !== 0x43 || (b[4] & 127) !== 0) return null;
+  return { rate: b[18] << 12 | b[19] << 4 | b[20] >> 4, channels: (b[20] >> 1 & 7) + 1, bits: ((b[20] & 1) << 4 | b[21] >> 4) + 1 };
+}
+
+/** the context decodeAudioData runs on: a FLAC file's own rate and channels (its samples come out as they are stored,
+ *  as decodeWav's - at another rate the browser resamples: not exact, and 2.2 times the memory for a 22 kHz sound);
+ *  48 kHz for the MP3s, and for a rate the browser does not take */
+function decodeContext(info) {
+  if (typeof OfflineAudioContext === 'undefined') return null;
+  if (info) try { return new OfflineAudioContext(info.channels, 1, info.rate); } catch (err) { /* resampled */ }
+  return new OfflineAudioContext(2, 1, 48000);
+}
+
+/* 16-bit samples as decodeAudioData returns them -> sample / 32768, what decodeWav gives. Firefox divides every sample
+ * by 32768; Chromium divides a sample above zero by 32767, so it comes out one part in 32767 too large (measured for
+ * every exported file: tools/audit/browser soundexact). A sample cannot tell which browser scaled it - 32736 / 32767 is,
+ * as a 32-bit float, 32737 / 32768 - so the scale is measured once: a FLAC file of the two samples 16384 and -16384
+ * (mono, 44.1 kHz; written by tools/export/flac.py). */
+const FLAC_PROBE = 'ZkxhQ4AAACIQABAAAAANAAANCsRA8AAAAAIJdzLSsmff1wWQyDVoxqEE//hpCAABGgMABcB9KA==';
+let pcm16Scale = null;
+/** what the browser divides a 16-bit sample by: [above zero, below zero]; [32768, 32768] too when it cannot be measured */
+function decodedScale() {
+  if (!pcm16Scale) pcm16Scale = (async () => {
     try {
-      await loadDataManifest();
-      const r = await fetch(dataUrl(url));
-      if (r.ok || r.status === 404 || k >= tries - 1) return r;
-    } catch (err) { if (k >= tries - 1) throw err; }
-    await new Promise(res => setTimeout(res, 300 * (k + 1)));
-  }
+      const ab = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(Uint8Array.from(atob(FLAC_PROBE), c => c.charCodeAt(0)).buffer);
+      const d = ab.getChannelData(0), up = 16384 / d[0], down = -16384 / d[1];
+      const whole = x => Math.abs(x - Math.round(x)) < 0.01 && Math.abs(x - 32768) < 2;
+      if (ab.length === 2 && whole(up) && whole(down)) return [Math.round(up), Math.round(down)];
+    } catch (err) { /* the samples stay as the browser gives them */ }
+    return [32768, 32768];
+  })();
+  return pcm16Scale;
+}
+/** decoded 16-bit samples of a channel -> sample / 32768, for the scale decodedScale() measured */
+export function exactPcm16(d, [up, down]) {
+  if (up !== 32768) for (let i = 0; i < d.length; i++) { const v = d[i]; if (v > 0) d[i] = Math.round(v * up) / 32768; }
+  if (down !== 32768) for (let i = 0; i < d.length; i++) { const v = d[i]; if (v < 0) d[i] = Math.round(v * down) / 32768; }
+  return d;
 }
 
 /* ---------- the game's rules ---------- */
@@ -167,10 +200,17 @@ function attenuate(knots, dist, min, max) {
   return f < 1 ? Math.max(0, curveAt(knots, f)) : 0;
 }
 
+/** the demo's server ran Promod (as actors.js isPromod; not imported: this file stays free of the 3D view) */
+function promodDemo(M) {
+  const m = M && M.d && M.d.meta;
+  return !!(m && (/promod/i.test(m.mod || '') || /promod/i.test(m.fsGame || '') || m.promodVersion));
+}
+
 export class SoundSystem {
   /** the shared aliases and the map's (sounds.json may be missing: only the shared ones) */
   static async load(map) {
-    const get = async url => { const r = await fetchRetry(url); if (!r.ok) throw new Error(url + ': HTTP ' + r.status); return r.json(); };
+    // (fetchVersioned(url, true): a failed status other than 404 is tried again too - a local server under load)
+    const get = async url => { const r = await fetchVersioned(url, true); if (!r.ok) throw new Error(url + ': HTTP ' + r.status); return r.json(); };
     const common = await get(BASE.dir + '_sound/aliases.json');
     let own = null;
     try { own = await get(BASE.dir + map + '/sounds.json'); } catch (err) { own = null; }
@@ -178,7 +218,11 @@ export class SoundSystem {
   }
 
   constructor(common, own) {
-    this.aliases = Object.assign({}, common.aliases, own && own.aliases);
+    this.stock = Object.assign({}, common.aliases, own && own.aliases);
+    // Promod's own aliases (aliases.json "promod": promod_planted / _defused / _destroyed, its mp_bomb_plant and
+    // mp_bomb_defuse): over the stock ones for a Promod server's demo (setDemo), never for another
+    this.promod = (common.promod && common.promod.aliases) || null;
+    this.aliases = this.stock;
     this.curves = Object.assign({}, common.curves, own && own.curves);
     this.channels = common.channels || [];
     this.surfaces = common.surfaceTypes || [];
@@ -223,6 +267,8 @@ export class SoundSystem {
   setDemo(M, fx) {
     this.M = M;
     this.fx = fx || null;
+    // (the mod's fast file is loaded over the game's: its aliases replace the stock ones of the same name)
+    this.aliases = this.promod && promodDemo(M) ? Object.assign({}, this.stock, this.promod) : this.stock;
     const d = M.d, S = d.sounds3d || {}, cues = [];
     const W = name => this.weaponSounds[name] || {};
     const at = (cl, t, dz = 0) => { const s = M.sampleAt(cl, t); return s && s.age < 1000 ? [s.x, s.y, s.z + dz] : null; };
@@ -408,14 +454,15 @@ export class SoundSystem {
     const hit = this.decoded.get(path);
     if (hit) { this.decoded.delete(path); this.decoded.set(path, hit); return Promise.resolve(hit); }
     if (this.files.has(path)) return this.files.get(path);
-    const p = fetchRetry(BASE.dir + '_sound/' + path).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
+    const p = fetchVersioned(BASE.dir + '_sound/' + path, true).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async buf => {
       let a = /\.wav$/i.test(path) ? decodeWav(buf) : null;
       if (!a) {
-        // MP3 (the browsers decode it): at its own rate where the browser allows, else the context's
-        const C = typeof OfflineAudioContext !== 'undefined' ? new OfflineAudioContext(2, 1, 48000) : null;
+        // FLAC and MP3: the browser decodes them, off the main thread (the header is read first: decoding takes the buffer)
+        const info = flacInfo(buf), C = decodeContext(info);
         if (!C) return null;
         const ab = await C.decodeAudioData(buf);
         a = { rate: ab.sampleRate, channels: Array.from({ length: ab.numberOfChannels }, (_, c) => ab.getChannelData(c)) };
+        if (info && info.bits === 16 && ab.sampleRate === info.rate) { const scale = await decodedScale(); a.channels.forEach(c => exactPcm16(c, scale)); }
       }
       this.decoded.set(path, a);
       this.cachedSamples += a.channels.reduce((n, c) => n + c.length, 0);

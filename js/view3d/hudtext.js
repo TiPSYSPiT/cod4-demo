@@ -95,6 +95,7 @@ class Fonts {
     c.globalCompositeOperation = 'source-in';
     c.fillStyle = rgb(color);
     c.fillRect(0, 0, w, h);
+    cv.hudStatic = true;               // (never drawn on again: hudFrame.js may take two draws of it for the same picture)
     r = { canvas: cv, ox: -1, oy: minY * k - 1, adv: x * k };
     if (this.cache.size > 600) this.cache.clear();
     this.cache.set(key, r);
@@ -102,7 +103,7 @@ class Fonts {
   }
 }
 
-export class HudText {
+class HudText {
   constructor(data, atlas, images) {
     this.data = data;
     this.fonts = new Fonts(data.fonts, atlas);
@@ -173,6 +174,7 @@ export class HudText {
       c.fillRect(0, 0, img.width, img.height);
       c.globalCompositeOperation = 'destination-in';
       c.drawImage(img, 0, 0);
+      cv.hudStatic = true;             // (finished: hudFrame.js)
       if (this.tints.size > 64) this.tints.clear();
       this.tints.set(key, cv);
     }

@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { graphics } from './graphics.js';
 import { XRAY_MODES, declutter } from './xray.js';
-import '../c4/ui/killfeed.js';                     // C4.killfeed (a classic script, loaded here: see the file)
+import '../c4/ui/killfeed.js';                     // C4.killfeed (an ES module that installs itself on C4: see the file)
 import { listenerOf } from './sound.js';
 
 const C4 = window.C4;
@@ -291,7 +291,7 @@ async function update() {
 /* ---------- export ---------- */
 async function start() {
   if (!D || D.running || !D.plan) return;
-  const p = D.plan, view = D.view, R = D.R, f = D.form;
+  const p = D.plan, view = D.view, f = D.form;
   if (!p.gif && D.h264 === undefined) D.h264 = await h264Config(p.W, p.H, p.fps, p.bitrate);
   if (!p.gif && !D.h264 && !webmType()) { D.status.textContent = 'This browser has no video encoder (neither WebCodecs H.264 nor MediaRecorder) - use GIF.'; return; }
   D.running = true; D.cancel = false;
@@ -743,7 +743,7 @@ function drawOverlays(ctx, t, hideClient) {
     for (const [txt, col] of parts) { g.fillStyle = col; g.fillText(txt, x, 38 * s); x += g.measureText(txt).width; }
   }
   // the game's kill feed, lower left
-  if (opts.killfeed && ctx.view) ctx.view.feed.draw(g, t, { w: p.W, h: p.H, pov: ctx.view.povAt(t), assets: ctx.kfAssets });
+  if (opts.killfeed && ctx.view) ctx.view.feed.draw(g, t, { h: p.H, pov: ctx.view.povAt(t), assets: ctx.kfAssets });
   // title, bottom left: map, game type, round
   if (opts.title) {
     const m = d.meta;

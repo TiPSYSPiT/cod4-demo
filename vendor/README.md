@@ -1,8 +1,8 @@
 # Third-party libraries (vendor/)
 
 The page loads its only external library from here, through the import map in `index.html`
-(and in the dev tools `tools/validate/validate.html`, `tools/characters/preview.html`,
-`tools/probes/orient.html`). No build step, no npm: the files are the package's own files, unchanged.
+(and in the dev tools `tools/validate/validate.html`, `tools/validate/mapcheck.html`,
+`tools/characters/preview.html`, `tools/probes/orient.html`). No build step, no npm: the files are the package's own files, unchanged.
 
 | Library | Version | Files | Source | Licence |
 |---|---|---|---|---|
@@ -22,7 +22,8 @@ version. Since r171 `three.module.js` (the WebGL renderer) imports the core from
 the import map names only `three.module.js`. The package has no minified builds any more (2.1 MB together, r170: 1.3 MB);
 GitHub Pages serves them compressed. The only addon used
 is `OrbitControls` (`js/view3d/cameras.js`); the MP4 writer and the GIF encoder are this
-project's own code (`js/c4/ui/map/mp4mux.js`, `gifenc.js`), the fonts are the system's.
+project's own code (`js/c4/ui/map/mp4mux.js`, `gifenc.js`), and the fonts (Inter, JetBrains Mono) are files of the
+project too (`assets/fonts`).
 
 ## Why local, not the CDN
 

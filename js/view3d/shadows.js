@@ -6,7 +6,9 @@
  * lightmap) is 0, else the shadow map decides; models: the shadow map instead of the light grid's
  * visibility. Each partition is split in two maps with the same projection: the static casters (world,
  * props - layer STATIC_LAYER) rendered only when the partition has to move, the moving ones (players,
- * their weapons, corpses - layer DYNAMIC_LAYER) every frame; the lookup takes the nearer depth.
+ * their weapons, corpses - layer DYNAMIC_LAYER) every frame; the lookup takes the nearer depth. The moving
+ * casters are few and all below a few objects of the scene (`movers`, given by the view): the passes that
+ * run every frame look for their casters there, not in the whole scene.
  *
  * Lamps (lm_sm_spot_*.hlsl / lp_sm_spot_*.hlsl, r_primarylights.cpp / r_spotshadow.cpp): up to
  * sm_maxLights = 4 spot lights with canUseShadowMap get a 512 x 512 perspective map from the light,
@@ -21,7 +23,7 @@ import { SHADOW, SPOT } from './lighting.js';
 
 export const STATIC_LAYER = 5;
 export const DYNAMIC_LAYER = 6;
-export const SHADOW_LAYER = DYNAMIC_LAYER;              // for moving casters (characters.js)
+export const SHADOW_LAYER = DYNAMIC_LAYER;              // for moving casters (characters.js) - below one of the view's movers
 
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
@@ -51,12 +53,15 @@ class DepthMaterials {
     }
     return d;
   }
-  /** render the casters on `layer` with `camera` into `target` (whole target, or a viewport) */
-  render(renderer, scene, camera, layer, target, viewport = null, clear = true) {
+  /** render the casters on `layer` with `camera` into `target` (whole target, or a viewport); roots: the objects
+   *  that hold all casters of the layer (null: anywhere in the scene) */
+  render(renderer, scene, camera, layer, target, viewport = null, clear = true, roots = null) {
     // (every frame, for every caster of every pass: the same arrays and function each time)
     const meshes = this.meshes || (this.meshes = []), mats = this.mats || (this.mats = []), lists = this.lists || (this.lists = new WeakMap());
     meshes.length = 0; mats.length = 0;
     this.layer = layer;
+    // (the static casters: all of them, not only the ones the frame's camera can see - props.js cull)
+    if (layer === STATIC_LAYER && this.beforeStatic) this.beforeStatic();
     this.swap = this.swap || (o => {
       if (!o.isMesh || !o.layers.isEnabled(this.layer)) return;
       const m = o.material;
@@ -66,7 +71,7 @@ class DepthMaterials {
       if (!l) lists.set(m, l = m.map(x => this.get(x)));
       o.material = l;
     });
-    scene.traverse(this.swap);
+    if (roots) for (let i = 0; i < roots.length; i++) roots[i].traverse(this.swap); else scene.traverse(this.swap);
     const prevTarget = renderer.getRenderTarget(), prevBg = scene.background, prevFog = scene.fog;
     scene.background = null; scene.fog = null;
     camera.layers.set(layer);
@@ -83,7 +88,6 @@ class DepthMaterials {
     renderer.setRenderTarget(prevTarget);
     scene.background = prevBg; scene.fog = prevFog;
     for (let i = 0; i < meshes.length; i++) meshes[i].material = mats[i];
-    return meshes.length;
   }
 }
 
@@ -140,8 +144,9 @@ export class SunShadows {
   }
 
   /** before each frame: the sun's partitions around `center` for the sun direction `sunDir` (towards
-   *  the sun), the lamps' maps for the camera; dt in seconds (the lamps' fade) */
-  update(scene, center, sunDir, camera = null, lights = null, dt = 0) {
+   *  the sun), the lamps' maps for the camera; dt in seconds (the lamps' fade); movers: the objects of the
+   *  scene that hold every moving caster (null: looked for in the whole scene) */
+  update(scene, center, sunDir, camera = null, lights = null, dt = 0, movers = null) {
     const t0 = performance.now();
     for (const p of [this.near, this.far]) {
       p.place(center, sunDir);
@@ -150,13 +155,13 @@ export class SunShadows {
         p.staticDirty = false;
         this.staticRenders++;
       }
-      this.dynamicCasters = this.depthMats.render(this.renderer, scene, p.camera, DYNAMIC_LAYER, p.dynamicTarget);
+      this.depthMats.render(this.renderer, scene, p.camera, DYNAMIC_LAYER, p.dynamicTarget, null, true, movers);
     }
     SHADOW.matrix.value.copy(this.near.matrix);
     SHADOW.farMatrix.value.copy(this.far.matrix);
     SHADOW.params.value.x = 1;
     SHADOW.params.value.w = 1;
-    if (camera && lights) this.spots.update(scene, camera, lights, dt);
+    if (camera && lights) this.spots.update(scene, camera, lights, dt, movers);
     this.ms = performance.now() - t0;
   }
 
@@ -185,6 +190,13 @@ class SpotShadows {
     SPOT.dynMap.value = this.dynamicTarget.depthTexture;
     SPOT.lights.value.set(-1, -1, -1, -1);
     this.cleared = false;
+    // the skinned casters' places of this frame (update): dynPos[0 .. dynCount - 1]
+    this.dynPos = []; this.dynCount = 0;
+    this.collect = o => {
+      if (!o.isSkinnedMesh || !o.visible || !o.layers.isEnabled(DYNAMIC_LAYER)) return;
+      (this.dynPos[this.dynCount] || (this.dynPos[this.dynCount] = new THREE.Vector3())).setFromMatrixPosition(o.matrixWorld);
+      this.dynCount++;
+    };
   }
 
   /** R_ShadowedSpotLightScore */
@@ -196,7 +208,7 @@ class SpotShadows {
     return L.radius * intensity / (Math.hypot(...d) + 1);
   }
 
-  update(scene, camera, lights, dt) {
+  update(scene, camera, lights, dt, movers = null) {
     if (!this.cleared) {                                  // depth 1 everywhere before the first use
       const r = this.renderer, prev = r.getRenderTarget();
       for (const t of [this.staticTarget, this.dynamicTarget]) { r.setRenderTarget(t); r.clear(true, true, false); }
@@ -234,8 +246,9 @@ class SpotShadows {
       if (free) { free.light = h.light; free.staticFor = -2; free.dynamicUsed = true; }
     }
     // render
-    const dynPos = [];
-    scene.traverse(o => { if (o.isSkinnedMesh && o.visible && o.layers.isEnabled(DYNAMIC_LAYER)) dynPos.push(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld)); });
+    const dynPos = this.dynPos;
+    this.dynCount = 0;
+    if (movers) for (let i = 0; i < movers.length; i++) movers[i].traverse(this.collect); else scene.traverse(this.collect);
     this.slots.forEach((s, i) => {
       const vp = [i * TILE, 0, TILE, TILE];
       if (s.light < 0) { SPOT.lights.value.setComponent(i, -1); return; }
@@ -257,9 +270,10 @@ class SpotShadows {
       }
       // moving casters only when a player is within the light's reach
       const o = new THREE.Vector3(...L.origin);
-      const near = dynPos.some(p => p.distanceTo(o) < L.radius + 80);
+      let near = false;
+      for (let k = 0; k < this.dynCount && !near; k++) near = dynPos[k].distanceTo(o) < L.radius + 80;
       if (near || s.dynamicUsed) {
-        this.depthMats.render(this.renderer, scene, cam, DYNAMIC_LAYER, this.dynamicTarget, vp);
+        this.depthMats.render(this.renderer, scene, cam, DYNAMIC_LAYER, this.dynamicTarget, vp, true, movers);
         s.dynamicUsed = near;
       }
       SPOT.lights.value.setComponent(i, s.light);

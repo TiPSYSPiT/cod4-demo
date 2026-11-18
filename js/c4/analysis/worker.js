@@ -3,11 +3,16 @@
 C4.define('workerMain', function (C4) {
   'use strict';
 
-  /** typed arrays of the positions can be transferred instead of copied */
+  /** typed arrays of the positions can be transferred instead of copied: a player's columns, and the columns of the
+   *  recorder's client frames (P.archive, build.js recorderTrack) */
   function transferList(data) {
     const list = [];
-    for (const p of Object.values(data.positions)) for (const a of Object.values(p)) list.push(a.buffer);
-    if (data.sightJob) for (const j of data.sightJob.kills) list.push(j.segs.buffer);
+    for (const p of Object.values(data.positions)) {
+      for (const a of Object.values(p)) {
+        if (ArrayBuffer.isView(a)) list.push(a.buffer);
+        else for (const b of Object.values(a)) list.push(b.buffer);
+      }
+    }
     return list;
   }
 
@@ -16,7 +21,8 @@ C4.define('workerMain', function (C4) {
       const { buffer, fileInfo } = ev.data;
       try {
         let last = 0;
-        const data = C4.analyzeDemo(new Uint8Array(buffer), fileInfo, frac => {
+        const data = C4.analyzeDemo(new Uint8Array(buffer), fileInfo, (frac, map) => {
+          if (map) scope.postMessage({ type: 'map', map });       // (the first map load's map: known long before the end)
           if (frac - last >= 0.01 || frac === 1) { last = frac; scope.postMessage({ type: 'progress', value: frac }); }
         });
         scope.postMessage({ type: 'done', data }, transferList(data));

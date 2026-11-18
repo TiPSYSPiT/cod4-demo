@@ -4,7 +4,8 @@
  * coordinates stay as they are (+Z up); the camera's up vector is Z. */
 import * as THREE from 'three';
 import { blendOptions, isMultiply, coverageOptions } from './blend.js';
-import { fetchJSON, fetchBinary, checkedView, dataUrl } from './data.js';
+import { fetchJSON, fetchBinary, checkedView } from './data.js';
+import { loadTexture } from './textures.js';
 import { Props } from './props.js';
 import { LightGrid, ProbeSet, materialShading, gameWorld, setLights } from './lighting.js';
 import { matInfo } from './matinfo.js';
@@ -34,25 +35,8 @@ const ARRAYS = { float32: Float32Array, int8: Int8Array, uint8: Uint8Array, uint
 /** a layout entry {type, offset, length (bytes)} of world.bin as a typed array (checked: data.js) */
 function view(buf, a, what = 'world.bin') { const T = ARRAYS[a.type]; return checkedView(T, buf, a.offset, a.length / T.BYTES_PER_ELEMENT, what); }
 
-/** the textures that failed to load (maps3d files): drawn neutral grey, listed here and warned about */
-export const failedTextures = new Set();
-let grey = null;
-/** load a maps3d texture; a failed load is tried again (3 times, 0.4 / 1.2 / 2.4 s later: a server that drops
- *  connections under the load of a map's hundreds of images), then the texture gets a neutral grey 1 x 1 image
- *  instead of none - three draws a texture without an image black - and a console warning */
-export function loadTexture(url, loader = new THREE.TextureLoader()) {
-  const t = new THREE.Texture();
-  const fail = () => {
-    failedTextures.add(url);
-    console.warn('texture not loaded - drawn neutral grey:', url);
-    if (!grey) { grey = document.createElement('canvas'); grey.width = grey.height = 1; const g = grey.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 1, 1); }
-    t.image = grey; t.needsUpdate = true;
-  };
-  const attempt = n => loader.load(dataUrl(url), loaded => { t.image = loaded.image; t.needsUpdate = true; loaded.dispose(); }, undefined,
-    () => (n < 3 ? setTimeout(() => attempt(n + 1), [400, 1200, 2400][n]) : fail()));
-  attempt(0);
-  return t;
-}
+// (the texture loader: textures.js; the other modules import it from here)
+export { loadTexture };
 
 /** material of one draw group (see world.json groups) */
 function makeMaterial(g, tex, lightmaps) {
@@ -90,7 +74,7 @@ function makeMaterial(g, tex, lightmaps) {
  *  blending) cut at colour map alpha x vertex alpha >= 0.5 and draw opaque. -> 'blend' | 'blend128' (blended, and the state's GE128
  *  alpha test drops what is under 0.5) | 'cut' | null (opaque, or a multiply / additive blend, which the vertex alpha does not
  *  enter). tools/audit/material_audit.py checks every map against this rule */
-export function worldAlpha(g) {
+function worldAlpha(g) {
   if (g.blend === 'one/invsrcalpha' || g.blend === 'srcalpha/invsrcalpha') return g.alphaTest === 'ge128' ? 'blend128' : 'blend';
   if (g.blend) return null;
   return g.alphaTest ? 'cut' : null;
@@ -118,19 +102,129 @@ diffuseColor.a = 1.0;
   return mat;
 }
 
-/** the world mesh + props + objectives of an exported map -> {group, info, bounds} */
-export async function loadWorld(mapName, { onProgress, props = true, gameLighting = true } = {}) {
+/* ---------- brush models with render surfaces ---------- */
+
+/** Is a brush model hidden when the map starts? maps/mp/_load.gsc setupExploders (the stock script and Promod's are the same):
+ *  a script_brushmodel with script_exploder (or script_prefab_exploder, which it copies) and the targetname "exploder" or
+ *  "exploderchunk" gets hide() and notsolid() - the debris an exploder shows when it fires. No other map script of the game
+ *  touches these entities (mp_bog's glass panes and their shattered twins, mp_cargoship's hold panels, mp_countdown's missile:
+ *  single player leftovers no multiplayer script names), so everything else is drawn. Not drawn either: a model no entity
+ *  places, and a gametype's object (script_gameobjectname: _gameobjects.gsc deletes those of the other gametypes; none has
+ *  render surfaces in the 26 maps). -> the reason or null */
+function brushModelHidden(m) {
+  if (!m.origin) return 'no entity';
+  const k = m.keys || {};
+  if ((k.script_exploder != null || k.script_prefab_exploder != null) && (m.targetname === 'exploder' || m.targetname === 'exploderchunk')) return 'exploder';
+  if (k.script_gameobjectname) return 'gametype object';
+  return null;
+}
+
+/** The map's brush models with render surfaces (world.json "brushModels", groups with "brushModel": tools/export/export_maps.py
+ *  brush_model_surfaces): their vertices are in the model's own space, the game draws them at the entity's origin and angles.
+ *  The vertices of the models that are shown are moved there in the world's own buffers (P positions, N normals int8 x 4,
+ *  I indices) - a brush model's vertices are its own (no world surface, no other model uses them), so the world mesh draws them
+ *  with the material, lightmap and shading of their groups, casts their shadow and the traces (fx.js worldTracer) hit them
+ *  where they are. The entities are drawn in their state at the map's start; what a script or the demo does to them later
+ *  (an exploder firing) is not followed. -> {hidden: Set of groups not to draw, models: [{index, targetname, origin, hidden,
+ *  triangles}]} or null (no such models; data exported before they were told apart: drawn as it was) */
+function placeBrushModels(info, P, N, I) {
+  const list = info.brushModels;
+  if (!list || !list.length) return null;
+  const out = { hidden: new Set(), models: [] }, known = new Set();
+  const moved = new Uint8Array(P.length / 3);
+  const rad = Math.PI / 180;
+  for (const m of list) {
+    const hidden = brushModelHidden(m);
+    out.models.push({ index: m.index, targetname: m.targetname || null, origin: m.origin || null, hidden, triangles: m.triangles });
+    const o = m.origin || [0, 0, 0], a = m.angles || [0, 0, 0], turned = !!(a[0] || a[1] || a[2]);
+    // AnglesToAxis (pitch, yaw, roll): world = origin + x forward + y left + z up
+    const sp = Math.sin(a[0] * rad), cp = Math.cos(a[0] * rad), sy = Math.sin(a[1] * rad), cy = Math.cos(a[1] * rad), sr = Math.sin(a[2] * rad), cr = Math.cos(a[2] * rad);
+    const f = [cp * cy, cp * sy, -sp], l = [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp], u = [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp];
+    for (const gi of m.groups || []) {
+      const g = info.groups[gi];
+      if (!g || g.brushModel !== m.index) continue;
+      known.add(g);
+      if (hidden) { out.hidden.add(g); continue; }
+      for (let k = g.start; k < g.start + g.count; k++) {
+        const v = I[k];
+        if (moved[v]) continue;
+        moved[v] = 1;
+        const p = 3 * v, n = 4 * v, x = P[p], y = P[p + 1], z = P[p + 2];
+        if (!turned) { P[p] = x + o[0]; P[p + 1] = y + o[1]; P[p + 2] = z + o[2]; continue; }
+        const nx = N[n], ny = N[n + 1], nz = N[n + 2];
+        for (let c = 0; c < 3; c++) {
+          P[p + c] = o[c] + x * f[c] + y * l[c] + z * u[c];
+          N[n + c] = Math.max(-127, Math.min(127, Math.round(nx * f[c] + ny * l[c] + nz * u[c])));
+        }
+      }
+    }
+  }
+  // (a group of a brush model the list does not place: not drawn at the world origin either)
+  for (const g of info.groups) if (g.brushModel != null && !known.has(g)) out.hidden.add(g);
+  return out;
+}
+
+/* ---------- the map's files ---------- */
+
+/** a promise that is awaited later: a failure before that is no "unhandled rejection" */
+export const quiet = p => { p.catch(() => null); return p; };
+
+/** The files of an exported map, all asked for at once (they were fetched one after the other: nine round trips before the
+ *  props' first texture): world.json, then world.bin, the light grid with its sight model and colours and the reflection
+ *  probes as soon as world.json names them; props.json with its two binaries, the dynamic entities' two files (dynents.json,
+ *  dynents.bin - where the map has them: Props.fetchDyn) and entities.json with the script models'
+ *  collision beside them. Nothing here needs the 3D view, so the files can be asked for before it exists (view3d.js
+ *  prefetch3d). -> {name, gameLighting, onProgress (world.bin's, set by loadWorld), and the promises info, world,
+ *  lightGrid, probes, propFiles, entities} */
+export function fetchMapFiles(name, { gameLighting = true } = {}) {
+  const dir = BASE + name + '/';
+  const F = { name, gameLighting, onProgress: null };
+  F.info = quiet(fetchJSON(dir + 'world.json'));
+  F.world = quiet(F.info.then(info => {
+    // the length world.bin must have: the end of its last array (the layout); checked on arrival (data.js)
+    const expected = Math.max(...Object.values(info.layout).map(a => a.offset + a.length));
+    return fetchBinary(dir + info.file, { expected, onProgress: f => { if (F.onProgress) F.onProgress(f); } });
+  }));
+  // the light grid: the game's lighting of players and props; the reflection probes: the specular maps of the world,
+  // props and players (lighting.js)
+  F.lightGrid = quiet(F.info.then(info => (gameLighting ? LightGrid.load(dir, info.lightGrid, info.sight, info.lights) : null)));
+  F.probes = quiet(F.info.then(info => (gameLighting ? ProbeSet.load(dir, info.probes) : null)));
+  F.propFiles = quiet(Props.fetch(dir));
+  F.entities = quiet(fetchEntities(dir));
+  return F;
+}
+
+/** entities.json (objectives, spawns, script models) and the script models' collision (script_coll.bin: model space,
+ *  float32 x 9 per triangle, then a uint8 surface type each) -> {ents, collision: ArrayBuffer or null} */
+async function fetchEntities(dir) {
+  const ents = await fetchJSON(dir + 'entities.json');
+  let collision = null;
+  if (ents.collision && ents.collision.triangles) {
+    collision = await fetchBinary(dir + ents.collision.file).catch(err => { console.warn('script model collision:', err.message); return null; });
+  }
+  return { ents, collision };
+}
+
+/** the world mesh + props + objectives of an exported map -> {group, info, bounds}. files: fetchMapFiles() of this map,
+ *  started earlier (asked for again if its world.json failed then) */
+export async function loadWorld(mapName, { onProgress, gameLighting = true, files = null } = {}) {
   const t0 = performance.now();
-  const dir = BASE + mapName + '/';
-  const info = await fetchJSON(dir + 'world.json');
-  // the length world.bin must have: the end of its last array (the layout); checked on arrival (data.js)
-  const expected = Math.max(...Object.values(info.layout).map(a => a.offset + a.length));
-  const buf = await fetchBinary(dir + info.file, { expected, onProgress });
+  let F = files && files.name === mapName && files.gameLighting === gameLighting ? files : null;
+  if (F) { try { await F.info; } catch (err) { F = null; } }
+  if (!F) F = fetchMapFiles(mapName, { gameLighting });
+  F.onProgress = onProgress;
+  const info = await F.info;
+  const buf = await F.world;
   const L = info.layout;
+  // the brush models with render surfaces (script_brushmodel entities): to their entities; the groups of the hidden ones
+  // leave info.groups, so nothing draws or traces them (fx.js worldTracer reads info.groups)
+  const P = view(buf, L.position), N = view(buf, L.normal), I = view(buf, L.index);
+  const brush = placeBrushModels(info, P, N, I);
+  if (brush && brush.hidden.size) info.groups = info.groups.filter(g => !brush.hidden.has(g));
   const geo = new THREE.BufferGeometry();
   // the world is drawn unlit (albedo x baked lightmap, as the game does); normals (int8 x4) and the
   // reflection probe per vertex are only needed for the reflections of materials with a specular map
-  geo.setAttribute('position', new THREE.BufferAttribute(view(buf, L.position), 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(view(buf, L.uv), 2));
   geo.setAttribute('uv1', new THREE.BufferAttribute(view(buf, L.uv2), 2, true));
   // the game's world shading (lighting.js gameWorld): normals, vertex colours, the reflection probe
@@ -139,11 +233,11 @@ export async function loadWorld(mapName, { onProgress, props = true, gameLightin
   // the vertex colours: the world shading multiplies by them, the alpha-tested decals fade by their alpha
   geo.setAttribute('color', new THREE.BufferAttribute(view(buf, L.color), 4, true));
   if (gameWorldOn) {
-    geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(view(buf, L.normal), 4), 3, 0, true));
+    geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(N, 4), 3, 0, true));
     geo.setAttribute('probe', new THREE.BufferAttribute(view(buf, L.probe), 1));
     geo.setAttribute('light', new THREE.BufferAttribute(view(buf, L.light), 1));
   }
-  geo.setIndex(new THREE.BufferAttribute(view(buf, L.index), 1));
+  geo.setIndex(new THREE.BufferAttribute(I, 1));
   geo.computeBoundingSphere();
 
   const loader = new THREE.TextureLoader();
@@ -170,11 +264,16 @@ export async function loadWorld(mapName, { onProgress, props = true, gameLightin
   // the map's primary lights (the sun, lamps) for the world and model shaders
   if (gameLighting) setLights(info.lights, info.sun && info.sun.index != null ? info.sun.index : 1);
   const materials = [];
-  let skipped = 0;
+  let skipped = 0, last = null;
   for (const g of info.groups) {
     // nothing to draw: untextured decals / blended surfaces (portal glows, signs whose image is unknown)
     if (!g.texture && !g.water && (g.decal || g.blend)) { skipped++; continue; }
+    // brush models: the export puts the groups of one material side by side, model by model - drawn as one group
+    // (mp_cargoship's 40 hold panels: 6 materials, not 82 draw calls)
+    const same = g.brushModel != null ? JSON.stringify({ ...g, start: 0, count: 0, brushModel: 0 }) : null;
+    if (same && last && last.same === same && last.group.start + last.group.count === g.start) { last.group.count += g.count; continue; }
     geo.addGroup(g.start, g.count, materials.length);
+    last = { same, group: geo.groups[geo.groups.length - 1] };
     // the game's lightmap shading also for alpha-blended surfaces (decals, signs, posters): the older
     // lightmap<N>.webp does not match the lightmap coordinates any more (black patches); multiply and
     // additive blends stay unlit
@@ -193,44 +292,43 @@ export async function loadWorld(mapName, { onProgress, props = true, gameLightin
   geo.groups.sort((a, b) => materials[a.materialIndex].userData.order - materials[b.materialIndex].userData.order);
   const group = new THREE.Group();
   group.add(mesh);
-  const out = { group, info, mesh, skippedGroups: skipped, props: null, sites: [] };
+  const out = { group, info, mesh, skippedGroups: skipped, props: null, sites: [], brushModels: brush ? brush.models : [] };
   out.worldMs = performance.now() - t0;
   // the light grid: the game's lighting of players and props (lighting.js)
   out.lightGrid = null;
   out.probes = null;
   if (gameLighting) {
-    try { out.lightGrid = await LightGrid.load(dir, info.lightGrid, info.sight, info.lights); } catch (err) { console.warn('light grid not loaded:', err); }
+    try { out.lightGrid = await F.lightGrid; } catch (err) { console.warn('light grid not loaded:', err); }
     // the reflection probes (specular maps of the world, props and players)
-    try { out.probes = await ProbeSet.load(dir, info.probes); } catch (err) { console.warn('reflection probes not loaded:', err); }
+    try { out.probes = await F.probes; } catch (err) { console.warn('reflection probes not loaded:', err); }
   }
-  if (props) {
-    const tp = performance.now();
-    try { out.props = await Props.load(dir, f => texture(f, true), out.lightGrid); if (out.props) group.add(out.props.group); }
-    catch (err) { console.warn('props not loaded:', err); }
-    out.propsMs = performance.now() - tp;
-  }
-  try { out.sites = await loadSites(dir); } catch (err) { out.sites = []; }
-  // the map's script models (destructible cars, ...: scriptModels.js)
   try {
-    const ents = await fetchJSON(dir + 'entities.json');
+    const pf = await F.propFiles;
+    const tp = performance.now();
+    // (with the map's dynamic entities, lit at their origins with the reflection probe the game picks there: props.js)
+    out.props = pf ? Props.build(pf, f => texture(f, true), out.lightGrid, out.probes) : null;
+    if (out.props) group.add(out.props.group);
+    out.propsMs = performance.now() - tp;
+  } catch (err) { console.warn('props not loaded:', err); }
+  // the objectives, and the map's script models (destructible cars, ...: scriptModels.js)
+  try {
+    const { ents, collision } = await F.entities;
+    out.sites = sitesOf(ents);
     out.entities = { spawns: ents.spawns || [], hurt: ents.hurt || [] };       // (mapMarks.js)
     out.scriptModels = ents.scriptModels || [];
-    // their collision (script_coll.bin: model space, float32 x 9 per triangle, then a uint8 surface type each)
-    if (ents.collision && ents.collision.triangles) {
-      const buf = await fetchBinary(dir + ents.collision.file).catch(err => { console.warn('script model collision:', err.message); return null; });
+    if (collision) {
       const n = ents.collision.triangles;
-      if (buf) out.scriptCollision = { models: ents.collision.models, P: checkedView(Float32Array, buf, 0, 9 * n, ents.collision.file),
-        S: checkedView(Uint8Array, buf, 36 * n, n, ents.collision.file) };
+      out.scriptCollision = { models: ents.collision.models, P: checkedView(Float32Array, collision, 0, 9 * n, ents.collision.file),
+        S: checkedView(Uint8Array, collision, 36 * n, n, ents.collision.file) };
     }
-  } catch (err) { out.scriptModels = []; }
+  } catch (err) { out.scriptModels = out.scriptModels || []; }
   return out;
 }
 
 /* ---------- objectives: S&D bomb sites (labels A / B) ---------- */
-async function loadSites(dir) {
-  const ej = await fetchJSON(dir + 'entities.json');
+function sitesOf(ents) {
   const sites = [];
-  for (const e of ej.objectives || []) {
+  for (const e of ents.objectives || []) {
     if (e.origin && e.targetname === 'bombzone' && e.label) sites.push({ label: e.label.replace(/^_/, '').toUpperCase(), origin: e.origin });
   }
   return sites;

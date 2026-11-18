@@ -10,21 +10,22 @@
  *
  * Two sources (README "First-person weapon"):
  *   the recorder - the player whose player state the demo holds (the POV): the game's own view model
- *     state per snapshot: weapAnim (the animation the client plays, weapAnimNumber_t), weaponstate,
- *     the offhand weapon, fWeaponPosFrac (ADS), aimSpreadScale, the view height, the bob cycle, the
- *     velocity and the ground entity (collect.js psWeapon / psAim);
+ *     state per snapshot: weapAnim (the animation the client plays, weapAnimNumber_t), weaponstate and
+ *     its timer (weaponTime: when the animation started, with the command time), the offhand weapon,
+ *     fWeaponPosFrac (ADS), aimSpreadScale, the view height, the bob cycle, the velocity and the ground
+ *     entity (collect.js psWeapon / psAim / psCommandTimes), the clip (psAmmo). His animations run as the
+ *     game's client runs them (recorderRuns, recorderAnim);
  *   the other players - their weapon events (shots, reloads, rechamber, raise / put away, melee swipe;
  *     collect.js weapEvents), the knife kills, the legs animation (ADS: a walk movetype as the game's
  *     BG_IsAds; sprint), the stance and the positions (speed, jumps). */
 
-// weapAnimNumber_t (bg_public.h), matched against the demos: fire_weapon -> 2 / 5 (ADS), reload -> 13,
+// weapAnimNumber_t (bg_public.h), matched against the demos: idle -> 0, forced idle -> 1, fire_weapon -> 2 / 5 (ADS), reload -> 13,
 // reload_from_empty -> 14, reload_start / end -> 15 / 16, put away -> 10 / 19 (quick), raise -> 11 /
 // 20 (quick), first raise -> 12, melee -> 8, rechamber -> 4 / 7, sprint -> 23 .. 25, offhand hold -> 26
-export const WEAP_ANIMS = ['idle', 'idle', 'fire', 'lastShot', 'rechamber', 'adsFire', 'adsLastShot', 'adsRechamber',
+const WEAP_ANIMS = ['idle', 'idle', 'fire', 'lastShot', 'rechamber', 'adsFire', 'adsLastShot', 'adsRechamber',
   'melee', 'meleeCharge', 'drop', 'raise', 'firstRaise', 'reload', 'reloadEmpty', 'reloadStart', 'reloadEnd',
   'altDrop', 'altRaise', 'quickDrop', 'quickRaise', 'emptyDrop', 'emptyRaise', 'sprintIn', 'sprintLoop', 'sprintOut',
   'holdFire', 'detonate'];
-const LOOPED = new Set(['idle', 'emptyIdle', 'sprintLoop', 'holdFire']);
 // the animations played stretched to the weapon file's time (GetWeaponAnimRate, g_animRateOffsets: the animation's
 // length / the time); the others - idle, fire, last shot, rechamber, ADS - at their own pace
 export const STRETCH = { holdFire: 'holdFireTime', melee: 'meleeTime', meleeCharge: 'meleeChargeTime', reload: 'reloadTime', reloadEmpty: 'reloadEmptyTime',
@@ -37,16 +38,35 @@ const ADS_ANIMS = new Set(['adsFire', 'adsLastShot', 'adsRechamber']);
 const FIRE_ANIMS = new Set(['fire', 'lastShot', 'adsFire', 'adsLastShot']);
 // the animations that end at a held pose (the gun lowered until the next raise)
 const HOLD_END = new Set(['drop', 'quickDrop', 'altDrop', 'emptyDrop']);
-// demo events (EVENT_NAMES index) of the other players -> animation
+// demo events (by number: the list in js/c4/common/constants.js) of the other players -> animation
 const EVENT_ANIMS = { 15: 'reload', 16: 'reloadEmpty', 17: 'reloadStart', 18: 'reloadEnd', 21: 'raise', 22: 'firstRaise',
   23: 'drop', 26: 'fire', 27: 'lastShot', 28: 'rechamber', 30: 'melee', 31: 'melee' };
 const SHOT_EVENTS = new Set([26, 27]);
 const MELEE_EVENTS = new Set([30, 31]);
-const BLEND = 0.12, FIRE_BLEND = 0.04;        // s: cross-fade between animations (a shot restarts at once)
+// the game starts every view animation without a blend, only the forced idle (weapAnim 1: a weapon switch taken
+// back) fades in over half a second (WeaponRunXModelAnims, cg_weapons.cpp:797, 911)
+const FORCE_IDLE_MS = 500;
+const ADS_FIRE_FRAC = 0.75;                    // PM_Weapon_SetFPSFireAnim: the ADS shot / rechamber animation above this fraction
+// the recorder's animations whose weapon state counts weaponTime down from a time of the weapon file (bg_weapons.cpp:
+// PM_Weapon_StartFiring 2753, PM_Weapon_OffHandStart 3051, PM_Weapon_CheckForRechamber 1625, PM_Weapon_MeleeInit 2956 /
+// 2962, PM_BeginWeaponChange 2575 - 2587, PM_Weapon_OffHandInit 3223, PM_Weapon_FinishWeaponChange 1734 - 1762,
+// PM_Weapon_MeleeEnd 2879, PM_Weapon_OffHandEnd 3090, PM_SetReloadingState 1882 / 1888, PM_BeginWeaponReload 2222,
+// PM_Weapon_FinishReload 2099, PM_Weapon_OffHandPrepare 3000, the sprint 3536 / 3549): animation -> [the time, the
+// weapon states (weaponstate_t) it runs in]. The animation started when weaponTime was that time (recorderRuns)
+const TIMED = { fire: ['fireTime', [5, 17]], lastShot: ['fireTime', [5, 17]], adsFire: ['fireTime', [5]], adsLastShot: ['fireTime', [5]],
+  rechamber: ['rechamberTime', [6]], adsRechamber: ['rechamberTime', [6]], melee: ['meleeTime', [12, 13]], meleeCharge: ['meleeChargeTime', [12, 13]],
+  drop: ['dropTime', [3]], quickDrop: ['quickDropTime', [4, 15]], emptyDrop: ['emptyDropTime', [3, 4]], altDrop: ['altDropTime', [3, 4]],
+  raise: ['raiseTime', [1]], firstRaise: ['firstRaiseTime', [1]], quickRaise: ['quickRaiseTime', [1, 14, 20]], emptyRaise: ['emptyRaiseTime', [1]],
+  altRaise: ['altRaiseTime', [2]], reload: ['reloadTime', [7, 8]], reloadEmpty: ['reloadEmptyTime', [7, 8]], reloadStart: ['reloadStartTime', [9, 10]],
+  reloadEnd: ['reloadEndTime', [11]], holdFire: ['holdFireTime', [16]], sprintIn: ['sprintInTime', [22]], sprintOut: ['sprintOutTime', [24]] };
+// how a run's start was found (recorderRuns)
+const START_ROW = 0, START_TIMER = 1, START_CHAIN = 2, START_MID = 3;
+const CLIENT_FRAME_MS = 8;                     // a client frame at the usual 125 frames a second (a timer runs out within one)
 const ENTITYNUM_NONE = 1023;
 const OFFHAND_STATES = [15, 20];               // WEAPON_OFFHAND_INIT .. WEAPON_OFFHAND_END
-const RUN_SPEED = 190;                         // units / s: full movement offsets and bob
 const SIM_MS = 2500;                           // the gun's follow simulation: the last 2.5 s (gunFollow)
+const KICK_STEP_MS = 5;                        // the gun kick's time step within a client frame (BG_CalculateWeaponPosition_GunRecoil)
+const KICK_REST_MS = 3000;                     // the gun kick is taken to be at rest this long after the last shot
 // bg_bobAmplitudeSprinting / Standing / Ducked / Prone: [horizontal, vertical]
 const BOB_AMP = { sprint: [0.02, 0.014], stand: [0.007, 0.007], ducked: [0.0075, 0.0075], prone: [0.03, 0.03] };
 const NO_GROUND = 1023;                        // groundEntityNum in the air
@@ -58,6 +78,28 @@ const JUMP_SPREAD_ADD = 64;                    // jump_spreadAdd
 
 const lower = (a, t) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m + 1; else hi = m; } return lo - 1; };
 const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+// BG_GetVerticalBobFactor / BG_GetHorizontalBobFactor (bg_weapons.cpp:3622-3671): cycle (BG_GetBobCycle), amp: the
+// speed x the stance's amplitude, capped
+const bobVertical = (cycle, amp) => (Math.sin(cycle * 4 + Math.PI / 2) * 0.2 + Math.sin(cycle * 2)) * 0.75 * amp;
+const bobHorizontal = (cycle, amp) => Math.sin(cycle) * amp;
+// DiffTrack (com_math.cpp:302): cur follows tgt at rate / s, never past it
+const diffTrack = (tgt, cur, rate, dt) => { const err = tgt - cur, step = rate * err * dt; return Math.abs(err) <= 0.001 || Math.abs(step) > Math.abs(err) ? tgt : cur + step; };
+const angle180 = a => a - Math.floor(a / 360 + 0.5) * 360;
+/** BG_CalculateWeaponPosition_GunRecoil_SingleAngle (bg_weapons.cpp:4078-4151): one time step of one kick angle, o[i] its
+ *  offset (deg) and o[i + 2] its speed (deg / s): the speed moves the offset (capped, the speed into the cap gone), the
+ *  offset is pulled back at accel by its sign, the speed decays by its share sdecay and by stat as friction and is
+ *  capped; below a quarter degree and one degree / s it stops -> true: at rest */
+const kickStep = (o, i, dt, cap, accel, smax, sdecay, stat) => {
+  let off = o[i], sp = o[i + 2];
+  if (Math.abs(off) < 0.25 && Math.abs(sp) < 1) { o[i] = o[i + 2] = 0; return true; }
+  off += sp * dt;
+  if (off > cap) { off = cap; if (sp > 0) sp = 0; } else if (off < -cap) { off = -cap; if (sp < 0) sp = 0; }
+  if (off > 0) sp -= accel * dt; else if (off < 0) sp += accel * dt;
+  sp -= sp * sdecay * dt;
+  sp = sp > 0 ? Math.max(0, sp - stat * dt) : Math.min(0, sp + stat * dt);
+  o[i] = off; o[i + 2] = Math.max(-smax, Math.min(smax, sp));
+  return false;
+};
 // a deterministic random number in [0, 1) per shot (the gun kick: the same after every seek)
 const hash01 = n => { let x = (n | 0) ^ 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
 
@@ -70,24 +112,177 @@ export class ViewAnimator {
     this.legsInfo = new Map();           // legs anim index -> {ads, sprint}
     this.adsRuns = new WeakMap();        // weapon params -> client -> the other player's aiming runs (adsRunsOf)
     this.idleRec = new WeakMap();        // weapon params -> client -> the recorder's idle time integral (idleTime)
+    this.kicks = new WeakMap();          // weapon params -> client x source -> the gun kick's state after each shot (kick)
     if (anims) anims.load().then(ok => { this.animsReady = ok; });
-    this.buildRecorder();
+    const W = M.d.psWeapon;
+    this.rec = W && W.t.length ? { W, runs: null } : null;        // (runs: recorderRuns, once the weapon table is there)
   }
 
   /* ---------- per demo ---------- */
-  /** the recorder's rows: the start of each weapAnim run (the toggle bit marks a restart) */
-  buildRecorder() {
-    const W = this.M.d.psWeapon;
-    this.rec = null;
-    if (!W || !W.t.length) return;
-    const n = W.t.length, start = new Float64Array(n), first = new Int32Array(n);
+  /** the view model's weapon of the recorder's row i (BG_GetViewmodelWeaponIndex): the offhand one while he throws */
+  viewWeapon(i) {
+    const W = this.rec.W, st = W.state[i], a = W.anim[i] & 0x1ff;
+    return st >= OFFHAND_STATES[0] && st <= OFFHAND_STATES[1] && W.offhand[i] && a !== 19 && a !== 20 ? W.offhand[i] : W.weapon[i];
+  }
+
+  /** the times the recorder's rows are shown at: his position rows stand at their command time (build.js recorderTrack:
+   *  P.t, with the snapshot times they were stored under in P.snap), the rows of psWeapon at their snapshot's - per
+   *  psWeapon row the time of its position row (the snapshot's own where there is none) */
+  rowTimes() {
+    const R = this.rec;
+    if (R.rowT) return R.rowT;
+    const W = R.W, n = W.t.length, out = R.rowT = new Float64Array(n), at = new Map();
     for (let i = 0; i < n; i++) {
-      const same = i > 0 && W.client[i] === W.client[i - 1] && W.anim[i] === W.anim[i - 1] && W.weapon[i] === W.weapon[i - 1] && W.t[i] - W.t[i - 1] < 500;
-      if (same) { start[i] = start[i - 1]; first[i] = first[i - 1]; }
-      // a new run started between the snapshots: the middle (the game changed it within that time)
-      else { start[i] = i > 0 && W.t[i] - W.t[i - 1] < 500 ? (W.t[i - 1] + W.t[i]) / 2 : W.t[i]; first[i] = i; }
+      out[i] = W.t[i];
+      const P = this.M.d.positions[W.client[i]];
+      if (!P || !P.snap) continue;
+      let j = at.get(W.client[i]) || 0;
+      while (j < P.snap.length && P.snap[j] < W.t[i]) j++;
+      at.set(W.client[i], j);
+      if (j < P.snap.length && P.snap[j] === W.t[i]) out[i] = P.t[j];
     }
-    this.rec = { W, start, first };
+    // (in order: a row of another client - at its snapshot's time - beside one of his own)
+    for (let i = 1; i < n; i++) if (out[i] <= out[i - 1]) out[i] = out[i - 1] + 0.001;
+    return out;
+  }
+
+  /** how far t is on the way from the recorder's row ri to the next one, 0..1 (0: there is none of client cl) - on the
+   *  times the rows are shown at (rowTimes), as the row itself is looked up (recorderRow) */
+  rowShare(cl, ri, t) {
+    const W = this.rec.W, T = this.rowTimes();
+    return ri + 1 < T.length && W.client[ri + 1] === cl && T[ri + 1] > T[ri] ? clamp01((t - T[ri]) / (T[ri + 1] - T[ri])) : 0;
+  }
+
+  /** the replay time of the recorder's command time c in (ct[i - 1], ct[i]], the rows i - 1 and i his: the player state
+   *  of a row is the one at its command time and is shown at the row's time (rowTimes), in between interpolated - the
+   *  same line here, so an animation starts where the view stands that it started in (the rows spaced as their command
+   *  times: the shots of automatic fire as evenly as they were fired) */
+  commandToReplay(i, c) {
+    const T = this.rowTimes(), ct = this.M.d.psCommandTime.ct, d = ct[i] - ct[i - 1];
+    return d > 0 ? T[i] - (ct[i] - c) * (T[i] - T[i - 1]) / d : T[i];
+  }
+
+  /** the recorder's weapAnim runs (a run: the rows of one client with the same weapAnim - its bit 0x200 toggles on a
+   *  restart - and the same view model weapon; the game's client starts an animation on such a change,
+   *  WeaponRunXModelAnims cg_weapons.cpp:795) -> {n, run (row -> run), first (run -> its first row), key (the weapAnim
+   *  index), vw (the weapon index), start (ms), how (START_*), fresh, empty, perk}.
+   *  start: the snapshots only say that it began between two of them. The weapon state's timer says when: weaponTime
+   *  is set to the weapon file's time in the command frame that starts the animation (TIMED) and counts down with the
+   *  command time (PM_Weapon_WeaponTimeAdjust, bg_weapons.cpp:2332 - faster with the reload / rate perks, 2290 - 2326), so
+   *  the first row's command time less what has run off is the start (START_TIMER). A state without a timer that
+   *  follows one with a timer (the sprint loop after the sprint's start, the idle after a raise) starts when that timer
+   *  runs out (START_CHAIN). Both only when the result lies between the two snapshots (else the weapon file is not the
+   *  server's); the rest - the forced idle of a switch taken back, an animation started in another state - in the
+   *  middle of the two (START_MID); the first row after a gap at its own time (START_ROW), or as far in as its timer says.
+   *  fresh: the weapon's animations are at rest before the run (another weapon before it, or nothing: the trees are
+   *  reset at a death, ResetWeaponAnimTrees cg_weapons.cpp:1012). empty: the weapon's clip is empty at the run's start:
+   *  the player state's clip slot of the weapon, the slot being the one that loses a round as the weapon fires (the
+   *  demo's own evidence, as ammo.js calibrates its slots); a weapon the recorder never fires: what its animations tell
+   *  (the last shot's and the empty raise / drop are chosen by PM_WeaponClipEmpty; bg_weapons.cpp:2843, 1744, 2553).
+   *  perk: the rate's factor of StartWeaponAnim (cg_weapons.cpp:939-958) */
+  recorderRuns(entryOf) {
+    const R = this.rec;
+    if (R.runs) return R.runs;
+    const M = this.M, W = R.W, n = W.t.length, CT = M.d.psCommandTime, A3 = M.d.psAim;
+    const ct = CT && CT.ct.length === n ? CT.ct : null, RT = this.rowTimes();
+    const run = new Int32Array(n), first = [], key = [], vw = [], start = [], how = [], fresh = [], empty = [], perk = [];
+    const cmd = [], left = [];                 // (per run: its start in command time, the timer's length from there; NaN: unknown)
+    let clips = new Map();                     // weapon index -> its clip is empty (this life, by the animations)
+    // the clip slots over time, and the slots that lost rounds per snapshot time
+    const slots = new Map(), down = new Map(), votes = new Map(), name = [];
+    for (const [t, kind, slot, v] of M.d.psAmmo || []) {
+      if (kind !== 1) continue;
+      let q = slots.get(slot);
+      if (!q) slots.set(slot, q = { t: [], v: [] });
+      if (q.v.length && q.v[q.v.length - 1] > v) down.set(t, down.has(t) ? -1 : slot);        // (-1: more than one)
+      q.t.push(t); q.v.push(v);
+    }
+    for (let i = 0; i < n; i++) {
+      const w = this.viewWeapon(i), r = first.length - 1;
+      const linked = i > 0 && W.client[i] === W.client[i - 1] && W.t[i] - W.t[i - 1] < 500;
+      if (linked && W.anim[i] === W.anim[i - 1] && w === vw[r]) { run[i] = r; continue; }
+      const a = W.anim[i] & 0x1ff, k = WEAP_ANIMS[a] || 'idle', st = W.state[i], T = TIMED[k];
+      const wn = M.weaponName(w, W.t[i]), e = entryOf(wn), P = (e && e.params) || {};
+      const perks = A3 && i < A3.t.length ? A3.perks[i] : 0, reloading = st >= 7 && st <= 11;
+      // (the perks: the timer runs faster - PM_Weapon_WeaponTimeAdjust - and so does the animation - StartWeaponAnim)
+      const quick = reloading && (perks & 4) ? PERK_RELOAD : (st === 5 || st === 6) && (perks & 8) ? PERK_RATE : 1;
+      const D = T && T[1].includes(st) && P[T[0]] > 0 ? Math.round(P[T[0]] * 1000) : 0;
+      const ran = D ? (D - W.time[i]) * quick : -1, step = linked && ct ? ct[i] - ct[i - 1] : 0;
+      let t0 = RT[i], c0 = NaN, h = START_ROW;
+      if (!linked) { if (ran >= 0 && ran <= D && W.time[i] > 0) { t0 -= ran; if (ct) c0 = ct[i] - ran; } }
+      else if (ct && ran >= 0 && ran <= step + 3) { c0 = ct[i] - Math.min(ran, step); t0 = this.commandToReplay(i, c0); h = START_TIMER; }
+      else {
+        // the timer of the run before ran out (within a client frame of it)
+        const c = cmd[r] + left[r];
+        if (ct && w === vw[r] && c > ct[i - 1] - CLIENT_FRAME_MS && c <= ct[i]) { c0 = Math.max(c, ct[i - 1]); t0 = this.commandToReplay(i, c0); h = START_CHAIN; }
+        else { t0 = (RT[i - 1] + RT[i]) / 2; h = START_MID; }
+      }
+      if (!linked) clips = new Map();
+      if (a === 3 || a === 6 || a === 21 || a === 22) clips.set(w, true);
+      else if (a === 2 || a === 5 || (a >= 10 && a <= 12) || (a === 19 && st === 4) || (a === 20 && st === 1)) clips.set(w, false);
+      else if (a === 0 && r >= 0 && linked && w === vw[r] && (key[r] === 13 || key[r] === 14 || key[r] === 16)) clips.set(w, false);
+      // (a shot of the weapon in hand: one clip slot a round less in this snapshot)
+      if (linked && st === 5 && (a === 2 || a === 3 || a === 5 || a === 6) && down.get(W.t[i]) >= 0) {
+        let v = votes.get(wn);
+        if (!v) votes.set(wn, v = new Map());
+        v.set(down.get(W.t[i]), (v.get(down.get(W.t[i])) || 0) + 1);
+      }
+      name.push(wn);
+      run[i] = first.length;
+      first.push(i); key.push(a); vw.push(w); start.push(t0); how.push(h); fresh.push(!linked || w !== vw[r] ? 1 : 0);
+      empty.push(clips.get(w) ? 1 : 0); cmd.push(c0); left.push(D ? D * quick : NaN);
+      perk.push(reloading && (perks & 4) ? 1 / PERK_RELOAD : st === 6 && (perks & 8) ? 1 / PERK_RATE : 1);
+    }
+    for (let r = 0; r < first.length; r++) {
+      const v = votes.get(name[r]);
+      if (!v) continue;
+      const q = slots.get([...v.entries()].sort((x, y) => y[1] - x[1])[0][0]), k = lower(q.t, W.t[first[r]]);
+      empty[r] = k >= 0 && q.v[k] === 0 ? 1 : 0;
+    }
+    return R.runs = { n: first.length, run, first: Int32Array.from(first), key: Uint8Array.from(key), vw: Uint8Array.from(vw), start: Float64Array.from(start),
+      how: Uint8Array.from(how), fresh: Uint8Array.from(fresh), empty: Uint8Array.from(empty), perk: Float32Array.from(perk) };
+  }
+
+  /** the recorder's view animations at t, run r being the current one, as the game's client runs them
+   *  (WeaponRunXModelAnims, cg_weapons.cpp:795-915; a function of t: the runs back to the last one that does not depend
+   *  on what played before it - any animation but the idle starts at once, without a blend):
+   *  - weapAnim idle (0): the idle starts when every animation has finished (XAnimHasFinished: one played once at its end,
+   *    a looped one as it wraps) - the last shot's recoil, a raise, the sprint's end play out - and then without a blend;
+   *    an animation that starts before that takes over;
+   *  - weapAnim forced idle (1): the idle starts at once; while something has not finished it comes in over
+   *    FORCE_IDLE_MS and what plays goes on - at its own pace, no longer stretched (StartWeaponAnim sets the others'
+   *    rate to 1, cg_weapons.cpp:966) - and fades out, the weights linear (XAnimUpdateOldTime, xanim.cpp:839-846); one
+   *    that fades already keeps its time (XAnimSetGoalWeightNode, xanim.cpp:3582-3595);
+   *  - the idle is the empty idle while the clip is empty (cg_weapons.cpp:900-903).
+   *  clip(key) -> {duration, loop} or null, rate(key, perk) -> its rate
+   *  -> {cur: {key, t0, rate, ms (the clip's length), loop, in (the time its fade in began, if any)},
+   *      from: the ones fading out [{key, t0, rate, ms, loop, w (the weight at f0), f0, f1 (gone)}]} */
+  recorderAnim(R, r, t, clip, rate) {
+    let a = r;
+    while (!R.fresh[a] && R.key[a] < 2 && r - a < 64) a--;
+    const idle = j => (R.empty[j] ? 'emptyIdle' : 'idle');
+    const node = (j, k, t0) => { const c = clip(k), ms = c ? c.duration * 1000 : 0; return { key: k, t0, rate: rate(k, R.perk[j]), ms, loop: !!(c && c.loop && ms > 0) }; };
+    // (finished: a clip not loaded yet at once, one without a rate never)
+    const end = q => (q.loop || (q.ms && !(q.rate > 0)) ? Infinity : q.ms ? q.t0 + q.ms / q.rate : q.t0);
+    let cur = node(a, R.key[a] < 2 ? idle(a) : WEAP_ANIMS[R.key[a]] || 'idle', R.start[a]), from = [];
+    for (let j = a + 1; j <= r; j++) {
+      const T = R.start[j];
+      from = from.filter(q => T < q.f1);
+      if (R.key[j] === 1 && (T < end(cur) || from.some(q => T < end(q)))) {
+        const at = (T - cur.t0) * cur.rate, pos = cur.loop ? at % cur.ms : Math.min(at, cur.ms);
+        from.push({ key: cur.key, t0: T - pos, rate: 1, ms: cur.ms, loop: cur.loop, w: cur.in != null ? (T - cur.in) / FORCE_IDLE_MS : 1, f0: T, f1: T + FORCE_IDLE_MS });
+        cur = node(j, idle(j), T);
+        cur.in = T;
+      } else if (R.key[j] === 1) { cur = node(j, idle(j), T); from = []; }
+      else {
+        let at = T;
+        for (const q of from) at = Math.max(at, Math.min(end(q), q.f1));
+        if (!cur.loop) at = Math.max(at, end(cur));
+        else { const p = cur.ms / cur.rate; at = cur.rate > 0 ? cur.t0 + Math.ceil((at - cur.t0) / p) * p : Infinity; }
+        if (j < r ? at < R.start[j + 1] : at <= t) { cur = node(j, idle(j), at); from = []; }
+      }
+    }
+    return { cur, from: from.filter(q => t < q.f1) };
   }
 
   /** a client's weapon events, plus a melee swing for every knife kill without one (the swing starts
@@ -138,12 +333,13 @@ export class ViewAnimator {
   }
 
   /* ---------- per frame ---------- */
-  /** the recorder's row at t when it is client cl's (and recent) -> index or -1 */
+  /** the recorder's row at t when it is client cl's (and recent) -> index or -1. The rows are looked up by the times they
+   *  are shown at (rowTimes: his own at their command time, as the camera's samples), not by their snapshots' */
   recorderRow(cl, t) {
     const R = this.rec;
     if (!R) return -1;
-    const i = lower(R.W.t, t);
-    return i >= 0 && R.W.client[i] === cl && t - R.W.t[i] < 250 ? i : -1;
+    const T = this.rowTimes(), i = lower(T, t);
+    return i >= 0 && R.W.client[i] === cl && t - T[i] < 250 ? i : -1;
   }
 
   /** the state of client cl's first-person weapon at t.
@@ -155,54 +351,64 @@ export class ViewAnimator {
     const M = this.M;
     const ri = this.recorderRow(cl, t);
     const W = ri >= 0 ? this.rec.W : null;
-    // the weapon: the recorder's (the offhand one while he throws), else the sample's
-    let wIdx = W ? W.weapon[ri] : s.weapon;
-    let animIdx = W ? W.anim[ri] & 0x1ff : -1;
-    if (W && W.state[ri] >= OFFHAND_STATES[0] && W.state[ri] <= OFFHAND_STATES[1] && W.offhand[ri] && animIdx !== 19 && animIdx !== 20) wIdx = W.offhand[ri];
-    const weapon = M.weaponName(wIdx, t);
+    // the weapon: the recorder's (the offhand one while he throws; his current run's - it can start shortly before the
+    // snapshot that shows it), else the sample's
+    const R = W ? this.recorderRuns(entryOf) : null;
+    let run = R ? R.run[ri] : -1;
+    if (R && run + 1 < R.n && R.how[run + 1] !== START_ROW && R.start[run + 1] <= t) run++;
+    const weapon = M.weaponName(R ? R.vw[run] : s.weapon, t);
     const entry = weapon ? entryOf(weapon) : null;
     const out = { weapon, entry, layers: [], knife: false, ads: 0, spread: 0, recorder: !!W,
       offset: { pos: [0, 0, 0], rot: [0, 0, 0] }, sources: W ? 'player state' : 'events' };
     if (!entry) return out;
     const A = entry.anims || {}, P = entry.params || {};
-    // the rate of an animation (StartWeaponAnim: the recorder's reload and rechamber faster with the perks) and its
-    // duration at that rate (s)
-    const A3 = M.d.psAim, perks = W && A3 && ri < A3.t.length ? A3.perks[ri] : 0, ws = W ? W.state[ri] : -1;
-    const perkRate = ws >= 7 && ws <= 11 && (perks & 4) ? 1 / PERK_RELOAD : ws === 6 && (perks & 8) ? 1 / PERK_RATE : 1;
-    const rate = key => { const c = A[key] && clipInfo(A[key]), tm = STRETCH[key] && P[STRETCH[key]]; return (c && tm > 0 && c.duration > 0 ? c.duration / tm : 1) * perkRate; };
-    const dur = key => { const c = A[key] && clipInfo(A[key]); return c ? c.duration / rate(key) : null; };
-    const has = key => !!(A[key] && clipInfo(A[key]));
-    const idleKey = has('idle') ? 'idle' : null;
+    // an animation's clip (a weapon without it plays its idle there: CG_CreateWeaponViewModelXAnim, cg_weapons.cpp:244-252),
+    // its rate (GetWeaponAnimRate: the stretched ones the clip's length / the weapon file's time, none without a time;
+    // perk: the recorder's reload and rechamber faster, StartWeaponAnim), its length at that rate in ms (Infinity:
+    // it stands; 0: not loaded yet)
+    const info = k => { const n = A[k] || A.idle; return n ? clipInfo(n) : null; };
+    const rate = (k, perk = 1) => { const c = info(k), tm = STRETCH[k]; return (tm ? (c && P[tm] > 0 ? c.duration / P[tm] : 0) : 1) * perk; };
+    const len = (k, perk = 1) => { const c = info(k), r = rate(k, perk); return !c ? 0 : r > 0 ? c.duration * 1000 / r : Infinity; };
+    const loop = k => { const c = info(k); return !!(c && c.loop); };
+    const has = k => !!(A[k] && clipInfo(A[k]));
 
-    // ---- the action: [key, time (s) into it, previous key, its time, blend] ----
-    let key = null, time = 0, prevKey = null, prevTime = 0, sinceStart = 0;
+    // ---- the animations: what plays [{key, sec (s into it), rate, w}], the one on top (key, time in s), act: the
+    // action that runs (the other players: until its end, a put away until the next raise) ----
+    const mix = [];
+    let key = 'idle', time = t / 1000, act = null;
     if (W) {
-      key = WEAP_ANIMS[animIdx] || 'idle';
-      const start = this.rec.start[ri];
-      time = sinceStart = (t - start) / 1000;
-      const f = this.rec.first[ri];
-      if (f > 0 && W.client[f - 1] === cl && W.weapon[f - 1] === W.weapon[ri]) {
-        prevKey = WEAP_ANIMS[W.anim[f - 1] & 0x1ff] || 'idle';
-        prevTime = (t - this.rec.start[f - 1]) / 1000;
-      }
+      const T = this.recorderAnim(R, run, t, info, rate);
+      for (const q of T.from) mix.push({ key: q.key, sec: (t - q.t0) / 1000, rate: 1, w: q.w * (q.f1 - t) / (q.f1 - q.f0) });
+      key = T.cur.key; time = (t - T.cur.t0) / 1000;
+      mix.push({ key, sec: time, rate: T.cur.rate, w: T.cur.in != null ? Math.min(1, (t - T.cur.in) / FORCE_IDLE_MS) : 1 });
+      // (the game blends by the weights' shares)
+      const sum = mix.reduce((x, m) => x + m.w, 0) || 1;
+      for (const m of mix) m.w /= sum;
+      if (key !== 'idle' && key !== 'emptyIdle') act = key;
     } else {
       const E = this.eventsOf(cl, P.meleeDelay);
       let k = lower(E.t, t);
       // events of another weapon (the one put away) do not drive this one
       while (k >= 0 && E.w[k] && E.w[k] !== weapon && E.ev[k] !== 23) k--;
       if (k >= 0 && t - E.t[k] < 6000) {
-        key = this.eventKey(E, k, weapon);
-        time = sinceStart = (t - E.t[k]) / 1000;
-        // the shotgun reload: the shells go in (the reload animation, looped) until reload_end
-        if (key === 'reloadStart' && dur('reloadStart') != null && time > dur('reloadStart') && has('reload')) {
-          const d0 = dur('reloadStart'), d1 = Math.max(0.1, dur('reload'));
-          prevKey = 'reloadStart'; prevTime = time;
-          time = (time - d0) % d1; key = 'reload'; sinceStart = time;
-        } else if (k > 0 && E.t[k] - E.t[k - 1] < 3000 && (!E.w[k - 1] || E.w[k - 1] === weapon)) {
-          prevKey = this.eventKey(E, k - 1, weapon);
-          prevTime = (t - E.t[k - 1]) / 1000;
+        let t0 = E.t[k];
+        key = this.eventKey(E, k);
+        // the ADS variant of a shot / rechamber: by the sights' fraction when it starts (PM_Weapon_SetFPSFireAnim,
+        // PM_Weapon_CheckForRechamber; bg_weapons.cpp:2841, 1620)
+        if (ADS_VARIANT[key] && has(ADS_VARIANT[key]) && this.adsOther(cl, t0, P) > ADS_FIRE_FRAC) key = ADS_VARIANT[key];
+        // the shotgun reload: the shells go in (the reload animation, again and again) until reload_end
+        if (key === 'reloadStart' && has('reload') && t - t0 > len(key)) {
+          const d = Math.max(100, len('reload'));
+          t0 += len(key); t0 += Math.floor((t - t0) / d) * d; key = 'reload';
         }
+        time = (t - t0) / 1000;
+        if (key !== 'idle' && (!info(key) || loop(key) || t - t0 <= len(key) || HOLD_END.has(key))) act = key;
+        // back to the idle at the action's end (the game's idle waits for it and starts without a blend)
+        else if (key !== 'idle') { time -= len(key) / 1000; key = 'idle'; }
       }
+      // the knife: during a melee (on the hands' tag_knife_attach)
+      out.knife = !!(act && /^melee/.test(act) && has(act));
+      if (key === 'idle' && this.emptyOther(E, k, weapon)) key = 'emptyIdle';
     }
     // ---- aiming down the sights ----
     let ads = 0;
@@ -210,80 +416,56 @@ export class ViewAnimator {
       const A2 = M.d.psAim;
       if (A2 && ri < A2.t.length) {
         ads = A2.ads[ri];
-        if (ri + 1 < A2.t.length && A2.client[ri + 1] === cl && A2.t[ri + 1] > A2.t[ri]) ads += (A2.ads[ri + 1] - ads) * clamp01((t - A2.t[ri]) / (A2.t[ri + 1] - A2.t[ri]));
+        if (ri + 1 < A2.t.length) ads += (A2.ads[ri + 1] - ads) * this.rowShare(cl, ri, t);
       }
     } else ads = this.adsOther(cl, t, P);
-    // the ADS variant of a shot / rechamber; no sights during the other actions (the game leaves ADS)
-    if (key && ADS_VARIANT[key] && ads > 0.5 && has(ADS_VARIANT[key])) key = ADS_VARIANT[key];
-    if (prevKey && ADS_VARIANT[prevKey] && ads > 0.5 && has(ADS_VARIANT[prevKey])) prevKey = ADS_VARIANT[prevKey];
-    const actionOn = key && key !== 'idle' && !LOOPED.has(key) && (dur(key) == null || time <= dur(key) || HOLD_END.has(key));
-    // (the recorder's fraction is the player state's: it falls by itself, the zoom going out at the game's pace)
-    if (!W && actionOn && !FIRE_ANIMS.has(key) && !ADS_ANIMS.has(key) && key !== 'rechamber') ads = 0;
+    // no sights during the other players' actions but a shot or a rechamber (the game leaves ADS; the recorder's fraction
+    // is the player state's: it falls by itself, the zoom going out at the game's pace)
+    if (!W && act && !FIRE_ANIMS.has(act) && !ADS_ANIMS.has(act) && act !== 'rechamber') ads = 0;
     out.ads = ads;
-    // ---- the sprint (the other players: the legs animation) ----
-    if (!W && !actionOn) {
-      const sp = this.sprintOther(cl, t);
-      if (sp) { key = sp.key; time = sp.time; prevKey = sp.prev; prevTime = sp.prevTime; sinceStart = sp.time; }
+    if (!W) {
+      // the sprint (the other players: the legs animation), under an action
+      const sp = act ? null : this.sprintOther(cl, t, P);
+      if (sp) { key = sp.key; time = sp.time; }
+      mix.push({ key, sec: time, rate: rate(key), w: 1 });
     }
-    // ---- the layers: the hip set (cross-faded) under the ADS set ----
-    const hip = [];
-    const push = (list, k, tm, w) => {
+    // ---- the layers: the hip set under the ADS one ----
+    const push = (list, k, sec, rt, w) => {
       if (w <= 0.001) return;
-      const name = A[k];
-      const c = name && clipInfo(name);
-      if (!c) { if (k !== 'idle' && idleKey) push(list, 'idle', t / 1000, w); return; }
-      let x = tm * rate(k);
-      if (c.loop || LOOPED.has(k)) x = c.duration > 0 ? x % c.duration : 0; else x = Math.min(Math.max(0, x), c.duration);
+      const name = A[k] || A.idle, c = name && clipInfo(name);
+      // (not loaded yet: the idle meanwhile)
+      if (!c) { if (k !== 'idle' && has('idle')) push(list, 'idle', t / 1000, 1, w); return; }
+      let x = sec * rt;
+      if (c.loop) x = c.duration > 0 ? x % c.duration : 0; else x = Math.min(Math.max(0, x), c.duration);
       list.push({ clip: name, time: x, weight: w, key: k });
     };
-    const blendTime = FIRE_ANIMS.has(key) ? FIRE_BLEND : BLEND;
-    if (key && key !== 'idle') {
-      const d = dur(key);
-      const ended = d != null && !LOOPED.has(key) && time > d && !HOLD_END.has(key);
-      if (ended) {
-        // back to the idle after the action's end
-        const w = clamp01((time - d) / BLEND);
-        push(hip, key, d, 1 - w); push(hip, idleKey || key, t / 1000, w);
-      } else {
-        const w = clamp01(sinceStart / blendTime);
-        if (prevKey && w < 1) push(hip, prevKey, prevTime, 1 - w);
-        else if (!prevKey && w < 1 && idleKey) push(hip, 'idle', t / 1000, 1 - w);
-        push(hip, key, time, prevKey || idleKey ? w : 1);
-      }
-    } else {
-      // (an action cut short: the idle fades in over it, as after any other change of animation)
-      const w = prevKey && prevKey !== 'idle' ? clamp01(sinceStart / BLEND) : 1;
-      if (w < 1) push(hip, prevKey, prevTime, 1 - w);
-      push(hip, 'idle', t / 1000, w);
-    }
+    for (const m of mix) push(out.layers, m.key, m.sec, m.rate, m.w);
     // ADS: the weapon's adsUp animation moves only tag_ads (the parent of the hands' torso: back, and
     // aside so that the sights sit on the view axis); it plays at the sights' fraction (0 = hip, its
     // end = aimed) over the other animations, which keep moving the rest (an ADS shot: adsFire)
-    for (const l of hip) out.layers.push(l);
     if (has('adsUp')) {
       const ov = [];
-      push(ov, 'adsUp', (dur('adsUp') || 0) * clamp01(ads), 1);
+      push(ov, 'adsUp', len('adsUp') / 1000 * clamp01(ads), 1, 1);
       for (const l of ov) out.layers.push(Object.assign(l, { override: true }));
     }
-    // the knife: during a melee (on the hands' tag_knife_attach)
-    out.knife = !!(key && /^melee/.test(key) && dur(key) != null && time <= dur(key) + 0.05);
+    if (W) out.knife = !!(act && /^melee/.test(act) && has(act) && time * 1000 <= len(act) + 50);
     out.action = key;
 
     // ---- the motion: stance offsets, movement, bob, landing, idle sway, turn sway, kick ----
     this.motion(out, cl, t, s, W, ri, P, ads);
-    out.spread = this.spread(cl, t, s, W, ri, P, ads);
+    out.spread = this.spread(cl, t, s, W, ri, P);
     out.spreadScale = this.lastScale;                // aimSpreadScale / 255 (the reticle's alpha)
     // the crosshair: not while raising, putting away, reloading, meleeing (AllowedToDrawCrosshair: weapon
     // states 1 - 4, 7, 12 - 14), while flashed (CG_Flashbanged: the recorder's); the sights' direction
     // (CG_TransitionToAds: the in / out fractions). The sprint states 22 - 24 are the viewer's choice (viewmodel.js)
     const isSprint = st => st >= 22 && st <= 24, isOff = st => RETICLE_OFF.has(st);
-    out.sprinting = W ? this.heldState(W, ri, cl, isSprint) : !!this.sprintOther(cl, t);
+    out.sprinting = W ? this.heldState(W, ri, cl, isSprint) : !!this.sprintOther(cl, t, P);
     out.flashed = !!W && this.flashedAt(cl, t);
     // the grenade's cook timer (CG_DrawReticleCenter: the centre pulses by grenadeTimeLeft)
+    const A3 = M.d.psAim;
     out.grenadeLeft = W && A3 && A3.grenadeLeft && ri < A3.t.length ? A3.grenadeLeft[ri] : 0;
     if (W) out.reticleOff = this.heldState(W, ri, cl, isOff);
-    else out.reticleOff = !!(key && /^(raise|firstRaise|quickRaise|altRaise|emptyRaise|drop|quickDrop|altDrop|emptyDrop|reload|reloadEmpty|reloadStart|reloadEnd|melee|meleeCharge)$/.test(key)
-      && (dur(key) == null || time <= dur(key) || HOLD_END.has(key)));
+    else out.reticleOff = !!(act && /^(raise|firstRaise|quickRaise|altRaise|emptyRaise|drop|quickDrop|altDrop|emptyDrop|reload|reloadEmpty|reloadStart|reloadEnd|melee|meleeCharge)$/.test(act));
     const before = W ? this.adsRecorder(cl, t - 50) : this.adsOther(cl, t - 50, P);
     out.adsIn = ads >= (before == null ? ads : before);
     out.weapFlags = W ? W.weapFlags[ri] : null;
@@ -292,7 +474,7 @@ export class ViewAnimator {
 
   /** the animation of the other player's event k (put away: quick when the same weapon comes back,
    *  raise: quick after a quick put away) */
-  eventKey(E, k, weapon) {
+  eventKey(E, k) {
     const ev = E.ev[k];
     let key = EVENT_ANIMS[ev] || 'idle';
     if (ev === 23) {
@@ -309,7 +491,7 @@ export class ViewAnimator {
     const r = this.recorderRow(cl, tm), A2 = this.M.d.psAim;
     if (r < 0 || !A2 || r >= A2.t.length) return null;
     let a = A2.ads[r];
-    if (r + 1 < A2.t.length && A2.client[r + 1] === cl && A2.t[r + 1] > A2.t[r]) a += (A2.ads[r + 1] - a) * clamp01((tm - A2.t[r]) / (A2.t[r + 1] - A2.t[r]));
+    if (r + 1 < A2.t.length) a += (A2.ads[r + 1] - a) * this.rowShare(cl, r, tm);
     return a;
   }
 
@@ -407,8 +589,20 @@ export class ViewAnimator {
     return t * hs + e;
   }
 
-  /** the other player's sprint from the legs animation -> {key, time, prev, prevTime} or null */
-  sprintOther(cl, t) {
+  /** the other player's clip is empty at event k (as far as his events tell): his last shot of this weapon was the
+   *  clip's last one (EV_FIRE_WEAPON_LASTSHOT) and he has not reloaded since - the idle is then the empty one */
+  emptyOther(E, k, weapon) {
+    for (let j = k; j >= 0 && k - j < 64; j--) {
+      if (E.w[j] && E.w[j] !== weapon) continue;
+      if (E.ev[j] === 27) return true;
+      if (E.ev[j] === 26 || (E.ev[j] >= 15 && E.ev[j] <= 18)) return false;
+    }
+    return false;
+  }
+
+  /** the other player's sprint from the legs animation (P: the weapon file's sprintInTime / sprintOutTime, the lengths
+   *  its sprint animations are stretched to) -> {key, time (s into it)} or null */
+  sprintOther(cl, t, P) {
     const Ps = this.M.d.positions[cl];
     if (!Ps || !Ps.legs || !this.animsReady) return null;
     const i = lower(Ps.t, t);
@@ -416,13 +610,15 @@ export class ViewAnimator {
     const on = this.legs(Ps.legs[i]).sprint;
     let j = i;
     while (j > 0 && i - j < 200 && this.legs(Ps.legs[j - 1]).sprint === on) j--;
-    const since = (t - (j > 0 ? (Ps.t[j - 1] + Ps.t[j]) / 2 : Ps.t[j])) / 1000;
-    if (on) return since < 0.3 ? { key: 'sprintIn', time: since, prev: null } : { key: 'sprintLoop', time: since - 0.3, prev: 'sprintIn', prevTime: since };
-    return since < 0.3 && j > 0 ? { key: 'sprintOut', time: since, prev: 'sprintLoop', prevTime: since } : null;
+    const since = (t - (j > 0 ? (Ps.t[j - 1] + Ps.t[j]) / 2 : Ps.t[j])) / 1000, tin = P.sprintInTime || 0.3, tout = P.sprintOutTime || 0.3;
+    if (on) return since < tin ? { key: 'sprintIn', time: since } : { key: 'sprintLoop', time: since - tin };
+    return since < tout && j > 0 ? { key: 'sprintOut', time: since } : null;
   }
 
-  /** the gun's offsets at t (model space: x forward, y left, z up; pitch > 0 down, yaw > 0 left, roll):
-   *  - the base position and angles as the game computes them (CalculateWeaponPosition_BasePosition_movement /
+  /** the gun's offsets at t (model space: x forward, y left, z up; pitch > 0 down, yaw > 0 left, roll), as the game
+   *  adds them up (CG_AddViewWeapon cg_weapons.cpp:1608-1651: CalculateWeaponPosition for the position,
+   *  BG_CalculateWeaponAngles bg_weapons.cpp:3673-3694 for the angles, which turn the gun before the view's do):
+   *  - the base position and angles (CalculateWeaponPosition_BasePosition_movement /
    *    BG_CalculateWeaponPosition_BasePosition_angles): the stance's *Move / *Rot targets by the speed's share
    *    above *MinSpeed of g_speed (none while reloading), the *Ofs of the view height target (crouched,
    *    prone), followed per axis at posMoveRate / posRotRate (posProne* while prone; at least 0.1 / s, never
@@ -432,9 +628,15 @@ export class ViewAnimator {
    *    IdleAngles: hip / ADS amount and speed, the stance factor followed at 0.5 / s, holdBreathScale, sines
    *    of the idle time) - for a scoped weapon the view's sway instead (out.viewSway);
    *  - the landing dip (a quarter of the camera's: landDip);
-   *  - approximated with the weapon file's numbers: the bob, the turn sway, the gun kick */
+   *  - the bob (BG_CalculateWeaponPosition_BobOffset, bg_weapons.cpp:3897-3945; angles only in multiplayer): pitch and
+   *    yaw against the view's bob an eighth of a cycle on, a roll to one side only, a little behind and half as
+   *    strong again, by the speed x 0.16 x the stance's amplitude (at most 10), x adsBobFactor towards the sights,
+   *    none through a scope;
+   *  - the turn sway (BG_CalculateWeaponPosition_Sway: gunFollow) taken off the angles, the gun moved aside and up by
+   *    it (CalculateWeaponPosition_SwayMovement, cg_weapons.cpp:1769-1773);
+   *  - the gun kick (kick), added to the angles */
   motion(out, cl, t, s, W, ri, P, ads) {
-    const M = this.M, pos = out.offset.pos, rot = out.offset.rot, v = k => P[k] || 0;
+    const pos = out.offset.pos, rot = out.offset.rot, v = k => P[k] || 0;
     const sim = this.simNow = this.gunFollow(cl, t, W, P);
     pos[0] += sim.org[0]; pos[1] -= sim.org[1]; pos[2] += sim.org[2];
     rot[0] += sim.ang[0]; rot[1] += sim.ang[1]; rot[2] += sim.ang[2];
@@ -461,56 +663,60 @@ export class ViewAnimator {
     rot[0] += scale * Math.sin(it * 0.001) * 0.01;
     // the landing dip: the gun a quarter of the camera's (CalculateWeaponPosition)
     pos[2] += 0.25 * this.landDip(cl, t);
-    // bob (approximated): the recorder's bob cycle, else the distance walked (one cycle per 2 steps)
-    const crouch = s.crouch && !s.prone ? 1 : 0, prone = s.prone ? 1 : 0, stand = 1 - crouch - prone;
-    const move = clamp01(sim.speed / RUN_SPEED) * sim.ground;
-    let phase;
+    // the bob
+    const B = this.bobInput(cl, t, s), speed = sim.speed * 0.16, cycle = B.cycle + Math.PI / 4 + Math.PI * 2;
+    const k = (ads ? 1 - (1 - v('adsBobFactor')) * ads : 1) * (scoped ? 1 - ads : 1);
+    rot[0] -= k * bobVertical(cycle, Math.min(10, speed * B.amp[1]));
+    rot[1] -= k * bobHorizontal(cycle, Math.min(10, speed * B.amp[0]));
+    rot[2] += k * Math.min(0, bobHorizontal(cycle - 0.4712389409542084, Math.min(10, speed * 1.5 * B.amp[0])));
+    // the gun kick
+    const kick = this.kick(cl, t, P, !!W);
+    rot[0] += kick[0]; rot[1] += kick[1];
+    // the turn sway
+    rot[0] = angle180(rot[0] - sim.sway[0]); rot[1] = angle180(rot[1] - sim.sway[1]);
+    pos[1] -= sim.sway[2]; pos[2] += sim.sway[3];
+  }
+
+  /** the bob's inputs of client cl at t (s: his sample): the cycle (BG_GetBobCycle: the recorder's bobCycle, else the
+   *  distance walked, one cycle per 2 steps) and the stance's amplitudes [horizontal, vertical] (bg_bobAmplitude*: prone
+   *  and crouched by the stance, else sprinting or standing) */
+  bobInput(cl, t, s) {
+    const ri = this.recorderRow(cl, t), W = ri >= 0 ? this.rec.W : null, Ps = this.M.d.positions[cl];
+    let cycle = 0, sprint = false;
     if (W) {
+      // (his client's own frames where the demo has them around t - the cycle every 8 ms, on the camera's time base:
+      // build.js recorderTrack - else between the two snapshots)
+      const A = Ps && Ps.archive, j = A ? lower(A.t, t) : -1;
       let b = W.bob[ri];
-      if (ri + 1 < W.t.length && W.client[ri + 1] === cl && W.t[ri + 1] > W.t[ri]) {
-        let d = W.bob[ri + 1] - b; if (d < -128) d += 256;
-        b += d * clamp01((t - W.t[ri]) / (W.t[ri + 1] - W.t[ri]));
+      if (j >= 0 && A.link[j]) {
+        let d = A.bob[j + 1] - A.bob[j]; if (d < -128) d += 256;
+        b = A.bob[j] + d * clamp01((t - A.t[j]) / (A.t[j + 1] - A.t[j]));
+      } else {
+        const f = this.rowShare(cl, ri, t);
+        if (f) { let d = W.bob[ri + 1] - b; if (d < -128) d += 256; b += d * f; }
       }
-      phase = b / 256 * Math.PI * 2;
-    } else {
-      const Ps = M.d.positions[cl], D = this.distOf(cl), i = lower(Ps.t, t);
+      cycle = b / 255 * Math.PI * 2 + Math.PI * 2;
+      sprint = W.state[ri] >= 22 && W.state[ri] <= 23;
+    } else if (Ps) {
+      const D = this.distOf(cl), i = lower(Ps.t, t);
       let d = i >= 0 ? D[i] : 0;
       if (i >= 0 && i + 1 < Ps.t.length && Ps.t[i + 1] > Ps.t[i]) d += (D[i + 1] - D[i]) * clamp01((t - Ps.t[i]) / (Ps.t[i + 1] - Ps.t[i]));
-      phase = d / 96 * Math.PI;
+      cycle = d / 96 * Math.PI;
+      sprint = i >= 0 && !!Ps.legs && this.legs(Ps.legs[i]).sprint;
     }
-    const bobAmp = move * (stand + 0.6 * crouch + 0.35 * prone) * (1 - ads + ads * (v('adsBobFactor') * 0.3));
-    pos[2] -= Math.abs(Math.sin(phase)) * 0.55 * bobAmp;
-    pos[1] += Math.sin(phase) * 0.35 * bobAmp;
-    rot[2] += Math.sin(phase) * 0.8 * bobAmp;
-    rot[0] += Math.abs(Math.sin(phase)) * 0.4 * bobAmp;
-    // the turn sway (approximated): the gun lags behind the view (sway*: the lag, its maximum, the sideways shift)
-    const a0 = M.sampleAt(cl, t - 60);
-    if (a0) {
-      let dyaw = s.yaw - a0.yaw; dyaw = ((dyaw + 540) % 360) - 180;
-      const rateY = dyaw / 0.06, rateP = (s.pitch - a0.pitch) / 0.06;
-      // (the hip / ADS values mixed by the ADS fraction: switched at a half, the lag jumped while turning and aiming in)
-      const mix = (h, a) => v(h) + (v(a) - v(h)) * ads;
-      const max = mix('swayMaxAngle', 'adsSwayMaxAngle') * 0.25, lerp = (P.swayLerpSpeed || 4) + ((P.adsSwayLerpSpeed || 4) - (P.swayLerpSpeed || 4)) * ads;
-      const yawS = mix('swayYawScale', 'adsSwayYawScale'), pitS = mix('swayPitchScale', 'adsSwayPitchScale');
-      const lagY = Math.max(-max, Math.min(max, -rateY / lerp * 0.1 * Math.abs(yawS || 1)));
-      const lagP = Math.max(-max, Math.min(max, rateP / lerp * 0.1 * Math.abs(pitS || 1)));
-      rot[1] += lagY; rot[0] += lagP;
-      pos[1] += lagY * mix('swayHorizScale', 'adsSwayHorizScale') * 0.3;
-    }
-    // the gun kick (approximated): the shots of the last 1.2 s through the weapon's kick spring
-    const k = this.kick(cl, t, P, ads);
-    rot[0] -= k[0]; rot[1] += k[1];
+    return { cycle, amp: s.prone ? BOB_AMP.prone : s.crouch ? BOB_AMP.ducked : sprint ? BOB_AMP.sprint : BOB_AMP.stand };
   }
 
   /** the inputs of the gun's motion at demo time tm: horizontal speed, stance flags, the view height
-   *  target, reloading, the ADS fraction - the recorder's player state (interpolated), else the samples */
+   *  target, reloading, the ADS fraction, the view angles - the recorder's player state (interpolated), else the samples */
   inputAt(cl, tm, W, P, out = {}) {
     const M = this.M, s = M.sampleInto(cl, tm, this.scratchS || (this.scratchS = {}));
     if (!s) return null;
     out.prone = s.prone; out.crouch = s.crouch && !s.prone; out.speed = 0; out.ground = true; out.reloading = false; out.ads = 0; out.breath = 1;
+    out.pitch = s.pitch; out.yaw = s.yaw;
     const r = W ? this.recorderRow(cl, tm) : -1;
     if (r >= 0) {
-      const f = r + 1 < W.t.length && W.client[r + 1] === cl && W.t[r + 1] > W.t[r] ? clamp01((tm - W.t[r]) / (W.t[r + 1] - W.t[r])) : 0, n = f ? r + 1 : r;
+      const f = this.rowShare(cl, r, tm), n = f ? r + 1 : r;
       out.speed = Math.hypot(W.vx[r] + (W.vx[n] - W.vx[r]) * f, W.vy[r] + (W.vy[n] - W.vy[r]) * f);
       out.ground = W.ground[r] !== ENTITYNUM_NONE;
       out.reloading = W.state[r] === 7;
@@ -522,7 +728,7 @@ export class ViewAnimator {
       }
     } else {
       // (the positions are mostly whole units: over 50 ms one unit of rounding was 20 units / s, the ground flag - and
-      // with it the bob's strength - flipping frame by frame on a slope or stairs; the chord over +-100 ms instead, a
+      // with it the spread's growth - flipping frame by frame on a slope or stairs; the chord over +-100 ms instead, a
       // half faster than 600 units / s - a teleport, a respawn - left out)
       const a = M.sampleInto(cl, tm - 100, this.scratchA || (this.scratchA = {})), b = M.sampleInto(cl, tm + 100, this.scratchB || (this.scratchB = {}));
       const half = q => (q ? Math.hypot(q.x - s.x, q.y - s.y) * 10 : Infinity), okA = half(a) <= 600, okB = half(b) <= 600;
@@ -547,13 +753,21 @@ export class ViewAnimator {
   }
 
   /** the base position / angles' follow simulation (see motion) -> {org [f, r, u], ang [p, y, r], idleFactor, speed,
-   *  ground (the bob's share: 1 on the ground, 0.3 in the air - the others' estimate followed at 6 / s), breath,
-   *  aim (the others' aimSpreadScale 0 - 255: PM_UpdateAimSpread on the same steps - the recorder's is in the demo)} */
+   *  breath, aim (the others' aimSpreadScale 0 - 255: PM_UpdateAimSpread on the same steps - the recorder's is in the
+   *  demo), sway [pitch, yaw (deg), aside, up (units)]}.
+   *  sway: the turn sway on the same steps (BG_CalculateWeaponPosition_Sway, bg_weapons.cpp:4365-4473): the view's turn
+   *  per 1/60 s, at most swayMaxAngle, x the pitch / yaw scales is what the sway angles follow at swayLerpSpeed
+   *  (DiffTrackAngle), x the horizontal / vertical scales what the offsets follow (DiffTrack); the hip and ADS
+   *  values by the sights' fraction for a weapon that aims down its sights; through a scope it stands. The game
+   *  steps it per client frame: here two steps per 1/60 s (the view turning evenly between them - 8.3 ms, a frame at
+   *  125 a second has 8); what a turn leaves is gone within the 2.5 s (e ^ -10 at the usual lerp speed 4).
+   *  The weapon file's swayShellShockScale (more sway while stunned) is not applied */
   gunFollow(cl, t, W, P) {
     const STEP = 1000 / 60, v = k => P[k] || 0, G_SPEED = 190;
     let tm = Math.floor((t - SIM_MS) / STEP) * STEP;
     const org = [0, 0, 0], ang = [0, 0, 0];
-    let idle = null, last = null, ground = null, aim = 0, wasGround = true;
+    let idle = null, last = null, aim = 0, wasGround = true, view = null;
+    const sway = [0, 0, 0, 0], adsWeapon = P.aimDownSight > 0, scoped = P.adsOverlayReticle && P.adsOverlayReticle !== 'none';
     const shots = W ? null : this.shotsOf(cl);
     let shot = shots ? lower(shots, tm) + 1 : 0;
     const follow = (cur, target, rate, dt) => {
@@ -567,7 +781,8 @@ export class ViewAnimator {
       tm += dt * 1000;
       // (one input object per simulation: 150 steps a frame, nothing allocated per step)
       const inp = this.inputAt(cl, tm, W, P, this.scratchIn || (this.scratchIn = {}));
-      if (!inp) continue;
+      // (no sample - dead, not in the snapshots: the sway starts again from the view he comes back with)
+      if (!inp) { view = null; continue; }
       last = inp;
       const st = inp.prone ? 'prone' : inp.crouch ? 'ducked' : 'stand';
       // the position: *Move by the speed above *MoveMinSpeed, the *Ofs of the stance
@@ -588,10 +803,26 @@ export class ViewAnimator {
       // the idle sway's stance factor at 0.5 / s (not while scoped)
       const fT = inp.prone ? (P.idleProneFactor || 1) : inp.crouch ? (P.idleCrouchFactor || 1) : 1;
       if (idle == null) idle = fT;
-      const scoped = P.adsOverlayReticle && P.adsOverlayReticle !== 'none';
       if (!scoped || inp.ads === 0) idle = idle < fT ? Math.min(fT, idle + dt * 0.5) : Math.max(fT, idle - dt * 0.5);
-      const gT = inp.ground ? 1 : 0.3;
-      ground = ground == null || W ? gT : ground < gT ? Math.min(gT, ground + dt * 6) : Math.max(gT, ground - dt * 6);
+      // the turn sway
+      const f = adsWeapon ? inp.ads : 0;
+      if (!(f > 0 && scoped)) {
+        if (!view) view = [inp.pitch, inp.yaw];
+        const mix = (h, a) => v(h) + (v(a) - v(h)) * f, max = mix('swayMaxAngle', 'adsSwayMaxAngle'), lerp = mix('swayLerpSpeed', 'adsSwayLerpSpeed');
+        // (the same turn per 1/60 s in both halves of the step)
+        const turn = d => Math.max(-max, Math.min(max, angle180(d) / (dt * 60))), half = dt / 2;
+        const dp = turn(inp.pitch - view[0]), dy = turn(inp.yaw - view[1]);
+        const tp = dp * mix('swayPitchScale', 'adsSwayPitchScale'), ty = dy * mix('swayYawScale', 'adsSwayYawScale');
+        const th = dy * mix('swayHorizScale', 'adsSwayHorizScale'), tv = dp * mix('swayVertScale', 'adsSwayVertScale');
+        for (let n = 0; n < 2; n++) {
+          sway[2] = diffTrack(th, sway[2], lerp, half);
+          sway[3] = diffTrack(tv, sway[3], lerp, half);
+          // (DiffTrackAngle: towards the target the short way round)
+          sway[0] = angle180(diffTrack(sway[0] + angle180(tp - sway[0]), sway[0], lerp, half));
+          sway[1] = angle180(diffTrack(sway[1] + angle180(ty - sway[1]), sway[1], lerp, half));
+        }
+        view[0] = inp.pitch; view[1] = inp.yaw;
+      }
       if (!W) {
         // PM_UpdateAimSpread: the decay (hipSpreadDecayRate x the stance's factor, half in the air) unless something
         // adds - hipSpreadMoveAdd x speed / g_speed above bg_aimSpreadMoveSpeedThreshold, 2 x 1.28 in the air; nothing
@@ -614,7 +845,7 @@ export class ViewAnimator {
     }
     const ads = last ? last.ads : 0, k = ads === 0 ? 1 : ads < 0.5 ? 1 - 2 * ads : 0;
     return { org: org.map(x => x * k), ang: ang.map(x => x * k), idleFactor: idle == null ? 1 : idle,
-      speed: last ? last.speed : 0, ground: ground == null ? 1 : ground, breath: last ? last.breath : 1, aim };
+      speed: last ? last.speed : 0, breath: last ? last.breath : 1, aim, sway };
   }
 
   /** the lean (-1 .. 1) of client cl at t: the recorder's player state, else the entity's */
@@ -649,19 +880,27 @@ export class ViewAnimator {
     C.set(cl, S);
     const W = this.rec && this.rec.W, P = this.M.d.positions[cl];
     if (!W || !P) return S;
+    // (the recorder's rows stand at their command time, build.js recorderTrack: P.snap has the snapshot times his
+    // player state rows are stored under, P.archive his client's own frames between two rows)
+    const T = P.snap || P.t, A = P.archive;
+    // (the height moved, and more than the velocity says - a standing player keeps a small velocity into the ground)
+    const add = (t, from, dz, vz) => {
+      const a = dz - vz * (t - from) / 1000, step = Math.sign(dz) * Math.min(Math.abs(dz), Math.abs(a));
+      if (a * dz > 0 && Math.abs(step) >= STEP_MIN && Math.abs(dz) <= STEP_SIZE) { S.t.push(t); S.from.push(from); S.amount.push(step); }
+    };
     let j = 0, prev = null;
     for (let i = 0; i < W.t.length; i++) {
       if (W.client[i] !== cl) { prev = null; continue; }
-      while (j < P.t.length && P.t[j] < W.t[i]) j++;
-      if (j >= P.t.length) break;
-      if (P.t[j] !== W.t[i]) { prev = null; continue; }
+      while (j < T.length && T[j] < W.t[i]) j++;
+      if (j >= T.length) break;
+      if (T[j] !== W.t[i]) { prev = null; continue; }
       if (prev && W.ground[i] !== NO_GROUND && W.ground[prev.i] !== NO_GROUND && W.t[i] - W.t[prev.i] <= 100) {
-        // (the height moved, and more than the velocity says - a standing player keeps a small velocity into the ground)
-        const dz = P.z[j] - prev.z, a = dz - (W.vz[i] + W.vz[prev.i]) / 2 * (W.t[i] - W.t[prev.i]) / 1000;
-        const step = Math.sign(dz) * Math.min(Math.abs(dz), Math.abs(a));
-        if (a * dz > 0 && Math.abs(step) >= STEP_MIN && Math.abs(dz) <= STEP_SIZE) { S.t.push(W.t[i]); S.from.push(W.t[prev.i]); S.amount.push(step); }
+        let k = A ? lower(A.t, P.t[prev.j]) : -1;
+        // his client's frames: the step is the height of one of them (8 ms), as his game saw it
+        if (k >= 0 && A.link[k]) for (; A.link[k] && A.t[k + 1] <= P.t[j]; k++) add(A.t[k + 1], A.t[k], A.z[k + 1] - A.z[k], (A.vz[k] + A.vz[k + 1]) / 2);
+        else add(P.t[j], P.t[prev.j], P.z[j] - prev.z, (W.vz[i] + W.vz[prev.i]) / 2);
       }
-      prev = { i, z: P.z[j] };
+      prev = { i, j, z: P.z[j] };
     }
     return S;
   }
@@ -719,29 +958,20 @@ export class ViewAnimator {
     return [kp * v, kr * v];
   }
 
-  /** the first-person camera's bob at t (CG_OffsetFirstPersonView: BG_GetVerticalBobFactor / HorizontalBobFactor; the recorder's
-   *  bobCycle, else the distance walked, one cycle per 2 steps) -> {up, right} (units). Promod sets bg_bobMax 0: none there */
+  /** the first-person camera's bob at t (CG_OffsetFirstPersonView: BG_GetVerticalBobFactor / HorizontalBobFactor; the
+   *  bob's cycle and amplitudes: bobInput) -> {up, right} (units). Promod sets bg_bobMax 0: none there */
   viewBob(cl, t, s, bobMax) {
     if (!bobMax) return null;
-    const M = this.M, ri = this.recorderRow(cl, t), W = ri >= 0 ? this.rec.W : null;
-    let cycle, speed, ampH, ampV;
+    const M = this.M, ri = this.recorderRow(cl, t), W = ri >= 0 ? this.rec.W : null, B = this.bobInput(cl, t, s);
+    let speed;
     if (W) {
-      let b = W.bob[ri];
-      const nx = ri + 1 < W.t.length && W.client[ri + 1] === cl && W.t[ri + 1] > W.t[ri] ? ri + 1 : -1;
-      const f = nx > 0 ? clamp01((t - W.t[ri]) / (W.t[nx] - W.t[ri])) : 0;
-      if (nx > 0) { let d = W.bob[nx] - b; if (d < -128) d += 256; b += d * f; }
-      cycle = b / 255 * Math.PI * 2 + Math.PI * 2;
+      const f = this.rowShare(cl, ri, t), nx = f ? ri + 1 : -1;
       speed = Math.hypot(W.vx[ri] + (nx > 0 ? (W.vx[nx] - W.vx[ri]) * f : 0), W.vy[ri] + (nx > 0 ? (W.vy[nx] - W.vy[ri]) * f : 0));
     } else {
-      const Ps = M.d.positions[cl], D = this.distOf ? this.distOf(cl) : null, i = lower(Ps.t, t);
       const a = M.sampleAt(cl, t - 50);
       speed = a ? Math.hypot(s.x - a.x, s.y - a.y) * 20 : 0;
-      cycle = D && i >= 0 ? D[i] / 96 * Math.PI : 0;
     }
-    const sprint = W && W.state[ri] >= 22 && W.state[ri] <= 23;
-    [ampH, ampV] = s.prone ? BOB_AMP.prone : s.crouch ? BOB_AMP.ducked : sprint ? BOB_AMP.sprint : BOB_AMP.stand;
-    const v = Math.min(bobMax, speed * ampV), h = Math.min(bobMax, speed * ampH);
-    return { up: (Math.sin(4 * cycle + Math.PI / 2) * 0.2 + Math.sin(2 * cycle)) * 0.75 * v, right: Math.sin(cycle) * h };
+    return { up: bobVertical(B.cycle, Math.min(bobMax, speed * B.amp[1])), right: bobHorizontal(B.cycle, Math.min(bobMax, speed * B.amp[0])) };
   }
 
   /** the landing dip (units, <= 0) of client cl's view at t (CG_EntityEvent EV_LANDING / EV_LANDING_PAIN,
@@ -782,7 +1012,7 @@ export class ViewAnimator {
     const ri = this.recorderRow(cl, t), A2 = this.M.d.psAim;
     if (ri >= 0 && A2 && ri < A2.t.length) {
       let vh = A2.vh[ri];
-      if (ri + 1 < A2.t.length && A2.client[ri + 1] === cl && A2.t[ri + 1] > A2.t[ri]) vh += (A2.vh[ri + 1] - vh) * clamp01((t - A2.t[ri]) / (A2.t[ri + 1] - A2.t[ri]));
+      if (ri + 1 < A2.t.length) vh += (A2.vh[ri + 1] - vh) * this.rowShare(cl, ri, t);
       return vh;
     }
     const Ps = this.M.d.positions[cl], to = H(s);
@@ -797,37 +1027,66 @@ export class ViewAnimator {
     return from + (to - from) * clamp01(since / dur);
   }
 
-  /** the gun kick's angles (deg: pitch up, yaw) at t: every shot of the last 1.2 s adds a speed in the
-   *  weapon file's range, a spring (kick accel) pulls the gun back, the speed and the angle decay */
-  kick(cl, t, P, ads) {
-    const shots = this.shotsOf(cl);
-    let k = lower(shots, t);
-    const from = t - 1200;
+  /** the gun kick's angles at t (deg, added to the gun's pitch and yaw) -> [pitch, yaw].
+   *  A shot adds to the kick's speed (BG_WeaponFireRecoil, bg_weapons.cpp:3599-3613): a random value in the weapon
+   *  file's hip range, in the ADS range once the sights' fraction is above 0 (the demo does not hold the game's random
+   *  numbers: one per shot from its time), x the reduced kick's percent for the burst's first *ReducedKickBullets
+   *  shots (weaponRestrictKickTime, PM_Weapon_StartFiring bg_weapons.cpp:2761). Between the shots
+   *  BG_CalculateWeaponPosition_GunRecoil (4000-4076) steps both angles (kickStep) every client frame, in steps of at
+   *  most 5 ms: acceleration, speed cap and decays between the hip and ADS values by the sights' fraction, the offsets
+   *  capped at gunMaxPitch / gunMaxYaw; only a weapon that aims down its sights kicks.
+   *  The kick carries its state from shot to shot, and the game's result depends on its frames (the pull back is
+   *  stiff: the small swings about zero differ with the frame length). Here: frames of CLIENT_FRAME_MS (125 a second,
+   *  the usual one) from each shot's time, stepped from the first shot of the chain - the shots less than
+   *  KICK_REST_MS apart, before which the kick is at rest; the state after every shot is kept (the same whichever
+   *  time asks for it first), so a time is stepped from its last shot only.
+   *  rec: the recorder's shots (the starts of his fire animations, recorderRuns), else the player's shot events */
+  kick(cl, t, P, rec) {
+    if (!(P.aimDownSight > 0)) return [0, 0];
+    const S = rec ? this.recorderShots(cl) : this.shotsOf(cl);
+    const k = lower(S, t);
+    if (k < 0 || t - S[k] >= KICK_REST_MS) return [0, 0];
+    let byP = this.kicks.get(P);
+    if (!byP) this.kicks.set(P, byP = new Map());
+    let K = byP.get(cl * 2 + (rec ? 1 : 0));
+    if (!K) byP.set(cl * 2 + (rec ? 1 : 0), K = { o: new Float64Array(4 * S.length), done: new Uint8Array(S.length), nth: new Uint8Array(S.length) });
+    const g = n => P[n] || 0, mix = (n, f) => g('hipGunKick' + n) + (g('adsGunKick' + n) - g('hipGunKick' + n)) * f;
+    const frac = tm => (rec ? this.adsRecorder(cl, tm) || 0 : this.adsOther(cl, tm, P));
+    const o = this.scratchK || (this.scratchK = new Float64Array(4));
+    // from a (ms) to b: the client's frames (the last one shorter), each in steps of at most 5 ms; done when both
+    // angles are at rest
+    const run = (a, b) => {
+      for (let tm = a; tm < b;) {
+        const frame = Math.min(CLIENT_FRAME_MS, b - tm), f = frac(tm + frame);
+        const acc = mix('Accel', f), smax = mix('SpeedMax', f), sd = mix('SpeedDecay', f), st = mix('StaticDecay', f);
+        for (let left = frame; left > 1e-9;) {
+          const dt = Math.min(KICK_STEP_MS, left) / 1000, stop = kickStep(o, 0, dt, g('gunMaxPitch'), acc, smax, sd, st);
+          if (kickStep(o, 1, dt, g('gunMaxYaw'), acc, smax, sd, st) && stop) return;
+          left -= KICK_STEP_MS;
+        }
+        tm += frame;
+      }
+    };
+    // the chain's shots up to k whose state is not kept yet
     let j = k;
-    while (j >= 0 && shots[j] > from) j--;
-    if (k < 0 || j === k) return [0, 0];
-    const pre = ads > 0.5 ? 'adsGunKick' : 'hipGunKick', g = n => P[pre + n] || 0;
-    const accel = g('Accel') || 800, smax = g('SpeedMax') || 1200, sdec = g('SpeedDecay'), stat = g('StaticDecay');
-    const ang = [0, 0], spd = [0, 0], dt = 0.005;
-    let tm = shots[j + 1], next = j + 1;
-    while (tm < t) {
-      while (next <= k && shots[next] <= tm) {
-        const r = hash01(shots[next] * 7 + cl);
-        spd[0] += g('PitchMin') + (g('PitchMax') - g('PitchMin')) * r;
-        spd[1] += g('YawMin') + (g('YawMax') - g('YawMin')) * hash01(shots[next] * 13 + cl);
-        next++;
-      }
-      for (let a = 0; a < 2; a++) {
-        spd[a] = Math.max(-smax, Math.min(smax, spd[a] - ang[a] * accel * dt));
-        spd[a] *= Math.max(0, 1 - sdec * dt * 0.05);
-        ang[a] += spd[a] * dt * 0.05;
-        ang[a] *= Math.max(0, 1 - stat * dt * 0.05);
-      }
-      tm += dt * 1000;
+    while (!K.done[j] && j > 0 && S[j] - S[j - 1] < KICK_REST_MS) j--;
+    for (; j <= k; j++) {
+      if (K.done[j]) continue;
+      const chained = j > 0 && S[j] - S[j - 1] < KICK_REST_MS, f = frac(S[j]), pre = f > 0 ? 'adsGunKick' : 'hipGunKick', full = f === 1 ? 'adsGunKick' : 'hipGunKick';
+      if (chained) { o.set(K.o.subarray(4 * j - 4, 4 * j)); run(S[j - 1], S[j]); } else o.fill(0);
+      // (a burst: the shots that follow each other at the weapon's fire time)
+      K.nth[j] = chained && S[j] - S[j - 1] < g('fireTime') * 1500 + 60 ? Math.min(255, K.nth[j - 1] + 1) : 1;
+      const less = K.nth[j] <= g(full + 'ReducedKickBullets') ? g(full + 'ReducedKickPercent') * 0.01 : 1;
+      o[2] += (g(pre + 'PitchMin') + (g(pre + 'PitchMax') - g(pre + 'PitchMin')) * hash01(Math.round(S[j]) * 7 + cl)) * less;
+      o[3] += (g(pre + 'YawMin') + (g(pre + 'YawMax') - g(pre + 'YawMin')) * hash01(Math.round(S[j]) * 13 + cl)) * less;
+      K.o.set(o, 4 * j); K.done[j] = 1;
     }
-    return ang;
+    o.set(K.o.subarray(4 * k, 4 * k + 4));
+    run(S[k], t);
+    return [o[0], o[1]];
   }
 
+  /** the times of client cl's shots (his shot events) */
   shotsOf(cl) {
     const key = 'shots' + cl;
     if (!this[key]) {
@@ -838,10 +1097,23 @@ export class ViewAnimator {
     return this[key];
   }
 
+  /** the times of the recorder's shots while he follows client cl: the starts of the fire animations of the weapon in
+   *  hand (recorderRuns: to the client frame, where the shot events only have their snapshot's time) */
+  recorderShots(cl) {
+    const C = this.recShots || (this.recShots = new Map());
+    let S = C.get(cl);
+    if (!S) {
+      const R = this.rec.runs, W = this.rec.W, a = [];
+      for (let r = 0; r < R.n; r++) { const i = R.first[r], x = R.key[r]; if (W.client[i] === cl && W.state[i] === 5 && (x === 2 || x === 3 || x === 5 || x === 6)) a.push(R.start[r]); }
+      C.set(cl, S = Float64Array.from(a));
+    }
+    return S;
+  }
+
   /** the crosshair's spread (deg): BG_GetSpreadForWeapon's stance minimum and maximum by the view height, between them
    *  aimSpreadScale (CG_CalcReticleSpread) - the recorder's from the player state, interpolated between the
    *  snapshots with his spread override and the steady aim perk; the others' simulated (gunFollow) */
-  spread(cl, t, s, W, ri, P, ads) {
+  spread(cl, t, s, W, ri, P) {
     const v = k => P[k] || 0, A2 = this.M.d.psAim, rec = W && A2 && ri < A2.t.length;
     const vh = this.eyeHeight(cl, t, s);
     let mn, mx;
@@ -849,8 +1121,7 @@ export class ViewAnimator {
     else { const f = clamp01((vh - 40) / 20); mn = v('hipSpreadDuckedMin') + (v('hipSpreadStandMin') - v('hipSpreadDuckedMin')) * f; mx = v('hipSpreadDuckedMax') + (v('hipSpreadMax') - v('hipSpreadDuckedMax')) * f; }
     let scale;
     if (rec) {
-      const n = ri + 1 < A2.t.length && A2.client[ri + 1] === cl && A2.t[ri + 1] > A2.t[ri] ? ri + 1 : ri;
-      const f = n > ri ? clamp01((t - A2.t[ri]) / (A2.t[n] - A2.t[ri])) : 0;
+      const f = ri + 1 < A2.t.length ? this.rowShare(cl, ri, t) : 0, n = f ? ri + 1 : ri;
       scale = (A2.aim[ri] + (A2.aim[n] - A2.aim[ri]) * f) / 255;
       const so = A2.spreadOverrideState[ri];                     // PSOS_RESETTING 1, PSOS_ENABLED 2
       if (so === 2) mn = mx = A2.spreadOverride[ri]; else if (so === 1) mx = A2.spreadOverride[ri];

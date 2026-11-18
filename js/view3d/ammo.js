@@ -20,12 +20,12 @@
  *   offhand  CalcOffHandAmmo (cgame/offhandweapons.cpp:236): per offhand class the clips of the player's grenades of that
  *            class - here the distinct clip slots of the class's weapons in the list (the demo does not say which ones the
  *            player has; an empty slot adds 0). */
-export const OFFHAND_CLASSES = ['Frag Grenade', 'Smoke Grenade', 'Flash Grenade'];
+const OFFHAND_CLASSES = ['Frag Grenade', 'Smoke Grenade', 'Flash Grenade'];
 const STALE_MS = 1000;                      // a player state older than this: no HUD (the recorder watches someone else)
 const lower = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= x) lo = m + 1; else hi = m; } return lo - 1; };
 
 /** the ammo fields of weapon n: viewmodels.json "ammo", on a Promod server with Promod's differences; null: unknown */
-export function ammoParams(table, n, promod) {
+function ammoParams(table, n, promod) {
   const A = table && table.ammo, P = A && A[n];
   if (!P) return null;
   const pm = promod && table.promod && table.promod.ammo && table.promod.ammo[n];
@@ -37,7 +37,7 @@ export function ammoParams(table, n, promod) {
 
 /** BG_SetupAmmoIndexes / ClipIndexes over a weapon list -> Map name -> {index, ammo, clip, P} (P null: unknown weapon,
  *  its own slots - the engine's names are not known) */
-export function slotTable(list, paramsOf) {
+function slotTable(list, paramsOf) {
   const ammo = [''], clip = [''], out = new Map();          // slot 0: weapon 0, empty names
   list.forEach((raw, i) => {
     const n = String(raw).toLowerCase(), P = paramsOf(n);

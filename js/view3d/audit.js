@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { dataUrl } from './data.js';
 
-export const AUDIT_COLORS = {
+const AUDIT_COLORS = {
   fallback: '#e23b3b', 'no-material': '#d83cd8', 'missing-texture': '#f29a2e',
   'shadow-only': '#8a5cf0', 'non-render': '#3fc6e0', unsupported: '#e6d84a', ok: '#4caf50'
 };
