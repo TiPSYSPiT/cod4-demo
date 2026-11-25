@@ -52,9 +52,7 @@
   },
   "me_sign_shakar": {
    "status": "ok",
-   "issues": [
-    "mc/mtl_sign_shakar: image reference resolved"
-   ]
+   "issues": []
   },
   "me_balcony_01": {
    "status": "ok",
@@ -781,16 +779,11 @@
   },
   "facade_building_01": {
    "status": "ok",
-   "issues": [
-    "mc/mtl_facade_building_01: colour map guessed by name (name)",
-    "mc/mtl_facade_building_01: image reference NOT resolved"
-   ]
+   "issues": []
   },
   "facade_building_02": {
    "status": "ok",
-   "issues": [
-    "mc/mtl_facade_building_02: image reference NOT resolved"
-   ]
+   "issues": []
   },
   "foliage_tree_palm_bushy_1_static": {
    "status": "ok",
@@ -898,9 +891,7 @@
   },
   "facade_building_03": {
    "status": "ok",
-   "issues": [
-    "mc/mtl_facade_building_03: image reference resolved"
-   ]
+   "issues": []
   },
   "com_barrel_black_dirt": {
    "status": "ok",
@@ -2056,16 +2047,14 @@
   "mc/mtl_sign_shakar": {
    "name": "mc/mtl_sign_shakar",
    "class": "lit",
-   "texture": null,
-   "format": null,
+   "texture": "me_sign_shakar",
+   "format": "DXT1 512x128",
    "alphaTest": null,
    "blend": null,
    "doubleSided": false,
    "textureAlpha": false,
    "status": "ok",
-   "issues": [
-    "image reference resolved"
-   ]
+   "issues": []
   },
   "mc/mtl_balcony_01": {
    "name": "mc/mtl_balcony_01",
@@ -3237,31 +3226,26 @@
   "mc/mtl_facade_building_01": {
    "name": "mc/mtl_facade_building_01",
    "class": "lit",
-   "texture": null,
-   "format": null,
+   "texture": "facade_building_01",
+   "format": "DXT5 256x512",
    "alphaTest": "ge128",
    "blend": null,
    "doubleSided": false,
    "textureAlpha": true,
    "status": "ok",
-   "issues": [
-    "image reference NOT resolved",
-    "colour map guessed by name (name)"
-   ]
+   "issues": []
   },
   "mc/mtl_facade_building_02": {
    "name": "mc/mtl_facade_building_02",
    "class": "lit",
-   "texture": null,
-   "format": null,
+   "texture": "facade_building_02",
+   "format": "DXT5 256x512",
    "alphaTest": "ge128",
    "blend": null,
    "doubleSided": false,
    "textureAlpha": true,
    "status": "ok",
-   "issues": [
-    "image reference NOT resolved"
-   ]
+   "issues": []
   },
   "mc/mtl_palmtree_fronds": {
    "name": "mc/mtl_palmtree_fronds",
@@ -3540,16 +3524,14 @@
   "mc/mtl_facade_building_03": {
    "name": "mc/mtl_facade_building_03",
    "class": "lit",
-   "texture": null,
-   "format": null,
+   "texture": "facade_building_03",
+   "format": "DXT5 512x256",
    "alphaTest": "ge128",
    "blend": null,
    "doubleSided": false,
    "textureAlpha": true,
    "status": "ok",
-   "issues": [
-    "image reference resolved"
-   ]
+   "issues": []
   },
   "mc/mtl_barrel_black_dirt": {
    "name": "mc/mtl_barrel_black_dirt",
@@ -7046,8 +7028,8 @@
    "ownOverridden": 0,
    "ownRejected": 0
   },
-  "colourMapRefs": 37,
-  "colourMapRefsUnresolved": 4,
+  "colourMapRefs": 33,
+  "colourMapRefsUnresolved": 2,
   "normalMapsUnswizzled": 0,
   "alphaTexturesWithoutExact": 0
  }

@@ -43,9 +43,7 @@
   },
   "me_sign_shakar": {
    "status": "ok",
-   "issues": [
-    "mc/mtl_sign_shakar: image reference resolved"
-   ]
+   "issues": []
   },
   "me_ac_window": {
    "status": "ok",
@@ -739,10 +737,7 @@
   },
   "facade_building_03_d": {
    "status": "ok",
-   "issues": [
-    "mc/mtl_facade_building_03_d: colour map guessed by name (name)",
-    "mc/mtl_facade_building_03_d: image reference NOT resolved"
-   ]
+   "issues": []
   },
   "me_statue": {
    "status": "ok",
@@ -1672,16 +1667,14 @@
   "mc/mtl_sign_shakar": {
    "name": "mc/mtl_sign_shakar",
    "class": "lit",
-   "texture": null,
-   "format": null,
+   "texture": "me_sign_shakar",
+   "format": "DXT1 512x128",
    "alphaTest": null,
    "blend": null,
    "doubleSided": false,
    "textureAlpha": false,
    "status": "ok",
-   "issues": [
-    "image reference resolved"
-   ]
+   "issues": []
   },
   "mc/mtl_ac_window": {
    "name": "mc/mtl_ac_window",
@@ -2798,17 +2791,14 @@
   "mc/mtl_facade_building_03_d": {
    "name": "mc/mtl_facade_building_03_d",
    "class": "lit",
-   "texture": null,
-   "format": null,
+   "texture": "facade_building_03_d",
+   "format": "DXT5 512x256",
    "alphaTest": "ge128",
    "blend": null,
    "doubleSided": false,
    "textureAlpha": true,
    "status": "ok",
-   "issues": [
-    "image reference NOT resolved",
-    "colour map guessed by name (name)"
-   ]
+   "issues": []
   },
   "mc/mtl_me_statue": {
    "name": "mc/mtl_me_statue",
@@ -5880,8 +5870,8 @@
    "ownOverridden": 0,
    "ownRejected": 0
   },
-  "colourMapRefs": 30,
-  "colourMapRefsUnresolved": 6,
+  "colourMapRefs": 28,
+  "colourMapRefsUnresolved": 5,
   "normalMapsUnswizzled": 0,
   "alphaTexturesWithoutExact": 0
  }

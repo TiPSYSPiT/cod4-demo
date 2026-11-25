@@ -572,9 +572,33 @@ black or flickering frames, and the replay state afterwards; the MP4's sound tra
 
 `tools/export/export_maps.py` reads the map fast files of a CoD4 install and writes
 `maps3d/`. It needs **Python 3.10+** and **Pillow with WebP** (`pip install pillow`). There
-is no other dependency: the fast file parser is a copy of cod4-ff in `tools/export/cod4ff`
-(with small changes: materials keep their state bits and constants, the GfxWorld and clip map
-readers keep the reflection probes and the collision AABB trees / partitions).
+is no other dependency: the fast file parser, `tools/export/cod4ff`, is a **generated copy** of the
+package `cod4ff` of the project cod4-ff (its `python/cod4ff`), byte for byte, with no change of its
+own. It is never edited here: a parser change is made in cod4-ff and brought over.
+
+```
+py tools/export/vendor_cod4ff.py update [--source DIR]   copy the package and write tools/export/cod4ff/VENDORED.json
+py tools/export/vendor_cod4ff.py check  [--source DIR]   the copy against its record, the record against the source
+```
+
+`--source` is the cod4-ff project folder (default: the folder `cod4-ff` beside this project's). The record holds the
+parser's version and the SHA-256 of every module, no date and no path; `check` ends with exit code 1 when a module of the
+copy was edited or when cod4-ff has moved on. The whole package is copied (38 modules), also the five that only
+cod4-ff's own command line uses. The exporters open a fast file through `tools/export/parser_hooks.py`
+(`open_fastfile`); the parser imports nothing of this project. Since cod4-ff 0.3.0 the parser reads every asset
+type itself - effects, animations, weapons with what they hold, the map - so that module no longer lends it this
+project's effect and model readers (the "hooks"), and `fx_export.py` and `xanim.py` decode what the parser's
+readers read (`cod4ff/fx.py`, `cod4ff/xanim.py`). With all its readers the parser reads the whole asset list of a
+fast file in sequence and resolves every reference exactly; the exporters use that complete pass since 25 November
+2026. It gave the shipped data a little more to draw than this project's own layout of the effects had found
+(materials and child effects of some effects, two thunder sounds, the maps' own impact effect tables: 15 files
+changed, 8 sound files added; `docs/findings.md` lists it). The step before it (24 November, the pass of cod4-ff
+0.2.0) had resolved the image names of 28 more materials in 15 map zones; the exporters had found the same textures
+by name or from another map, so that step changed only how those textures are reported as found (11 values in the
+props.json of 7 maps, 134 in the audit.json of 15 maps; no texture or model). The
+archives and zones of the game's language come from `tools/export/game_iwd.py` (`GameIwd`, `zone_path`), which applies the
+parser's rule (`cod4ff/iwd.py`: the engine's search order; of the localized archives only the chosen language's,
+English by default).
 
 ```
 py tools/export/export_maps.py --game "C:/Games/Call of Duty 4"                  all mp_*.ff
@@ -1095,8 +1119,11 @@ tools/check_imports.py   the module graph: missing files, case, exports, import 
 tools/shoot.py           headless Chrome screenshots and test runs (Python stdlib only)
 tools/export/            export_maps.py, xmodel.py + props_export.py (prop models),
                          datafile.py (the maps' binaries stored gzipped: pack / unpack / check),
-                         cod4ff (fast file parser, copy of cod4-ff), game_iwd.py (the .iwd archives of
-                         one language),
+                         cod4ff (the fast file parser: a generated copy of cod4-ff's package, never
+                         edited here), vendor_cod4ff.py (makes and checks that copy), parser_hooks.py
+                         (how the exporters open a fast file: the readers of the parser's
+                         sequential pass), game_iwd.py
+                         (the .iwd archives and zones of one language),
                          characters_export.py (player models with skeleton and skin weights),
                          xanim.py + animtree.py + anims_export.py (player animations and the
                          game's anim tree), weapons_export.py, viewmodels_export.py (the
