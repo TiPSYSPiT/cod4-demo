@@ -14,7 +14,8 @@
  *            unknown; the weapon of a dealt hit = the weapon the POV held; headshot hits taken
  *            from the sound "bullet_impact_headshot_2"; the victim of an own bullet impact = the
  *            nearest player (hits per opponent)
- *   n/a      damage dealt as a value
+ *   n/a      damage dealt as a value, unless the demo is a CODTV recording: those
+ *            bullet hits carry the damage, the body part and the victim (codtvHits)
  * Only phase "live" counts (like the scoreboard). The lethal hit shows as the health left (e.g.
  * 40 -> 0), not as its raw damage. All times: ms since the first snapshot. */
 C4.define('povDamage', function (C4) {
@@ -239,6 +240,21 @@ C4.define('povDamage', function (C4) {
       if (h.headshot) o.headshotHitsDealt++;
     }
 
+    // CODTV: the damage the POV dealt is in the bullet event, not guessed from the hit marker
+    let codtvDealt = 0, codtvCount = 0;
+    for (const h of ctx.codtvHits || []) {
+      if (h.shooter !== pov || !counted(h.t)) continue;
+      const { b } = bucketAt(h.t);
+      if (b.damageDealt == null) b.damageDealt = 0;
+      b.damageDealt += h.damage;
+      codtvDealt += h.damage;
+      codtvCount++;
+      if (h.victim != null && h.victim < 64 && h.victim !== pov) {
+        const o = oppRow(h.victim, h.t);
+        o.damageDealt = (o.damageDealt || 0) + h.damage;
+      }
+    }
+
     // ---- kills and deaths (exact, obituary)
     for (const k of kills) {
       if (k.attacker !== pov && k.victim !== pov) continue;
@@ -286,7 +302,7 @@ C4.define('povDamage', function (C4) {
     out.overview = {
       damageTaken: total.damageTaken, damageTakenBy: total.damageTakenBy, damageTakenApprox: total.damageTakenApprox,
       hitsTaken: total.hitsTaken, hitsTakenBy: total.hitsTakenBy,
-      damageDealt: null,
+      damageDealt: codtvCount ? codtvDealt : null,
       hitsDealt: total.hitsDealt, headshotHitsDealt: total.headshotHitsDealt, headshotHitsTaken,
       // own bullet impacts of the POV (another source than the hit markers: bullets only, and only
       // the impacts sent to him); without a player near the impact no victim
