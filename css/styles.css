@@ -719,6 +719,13 @@ table.data.scoreboard tbody tr.team-head:hover td { background: var(--hover); }
   text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 0 3px #000; padding-bottom: 4px; }
 .p3-label.stale { color: var(--spec); }
 .p3-label.focus { color: var(--accent); font-weight: 700; }
+.p3-dmg { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none;
+  font: 700 13px var(--sans); color: #ffe38a; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.p3-hit { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; }
+.p3-hit::before, .p3-hit::after { content: ''; position: absolute; background: #ffe38a;
+  box-shadow: 0 0 2px #000, 0 0 1px #000; }
+.p3-hit::before { left: 0; right: 0; top: 6px; height: 2px; }
+.p3-hit::after { top: 0; bottom: 0; left: 6px; width: 2px; }
 /* X-Ray "Player + name": the name of a player out of sight on a badge in the team colour */
 .p3-label.xray-hidden { color: #fff; padding: 1px 6px; margin-top: -4px; border-radius: 5px; background: color-mix(in srgb, var(--tc, var(--text)) 62%, rgba(11, 11, 12, .5));
   text-shadow: 0 0 2px #000; }
