@@ -23,7 +23,8 @@ C4.define('events', function (C4) {
     ['weapon_pickup', 'Weapon picked up', false],
     ['ammo_pickup', 'Ammo picked up', false],
     ['out_of_ammo', 'Out of ammo', false],
-    ['no_grenades', 'Out of grenades', false]
+    ['no_grenades', 'Out of grenades', false],
+    ['damage', 'Damage', true]
   ];
 
   /**
@@ -217,6 +218,12 @@ C4.define('events', function (C4) {
     for (const e of ctx.weapItems || []) {
       const [type, verb] = ITEM[e.event];
       add(e.t, type, playerName(e.client) + verb + (e.event === 13 ? '' : e.label || 'a weapon'), [e.client], { weapon: e.weapon });
+    }
+    for (const h of ctx.codtvHits || []) {
+      const where = h.hitloc ? h.damage + ' ' + h.hitloc : String(h.damage);
+      const plain = cl => stripColors(playerName(cl));
+      add(h.t, 'damage', plain(h.shooter) + ' damage done: ' + where + ' to ' + plain(h.victim),
+        [h.shooter, h.victim], { shooter: h.shooter, victim: h.victim, damage: h.damage, hitloc: h.hitloc });
     }
 
     ev.sort((a, b) => a.t - b.t || EVENT_TYPES.findIndex(x => x[0] === a.type) - EVENT_TYPES.findIndex(x => x[0] === b.type));

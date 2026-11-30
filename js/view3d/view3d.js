@@ -166,6 +166,7 @@ export class View3D {
     // the bullet tracers (tracers.js)
     this.tracers = new Tracers(this.scene, this.M);
     this.setTracers(displaySwitch('tracers'));
+    this.setHitDamage(displaySwitch('hitDamage'));
     // the game's HUD in first person (hud.js): a 2D canvas over the view (Tab's scoreboard: js/app/scoresOverlay.js)
     this.hud = new GameHud(this.M, null);
     this.hud.onChange = () => { this.needsRender = true; };
@@ -444,6 +445,7 @@ export class View3D {
     this.xraySel = el('select', { onchange: e => this.setXray(e.target.value, true) }, ...XRAY_MODES.map(([v, label]) => el('option', { value: v }, label)));
     this.killfeedBox = el('input', { type: 'checkbox', onchange: e => this.setKillfeed(e.target.checked, true) });
     this.tracersBox = el('input', { type: 'checkbox', onchange: e => this.setTracers(e.target.checked, true) });
+    this.hitDamageBox = el('input', { type: 'checkbox', onchange: e => this.setHitDamage(e.target.checked, true) });
     this.itemsBox = el('input', { type: 'checkbox', onchange: e => this.setItems(e.target.checked, true) });
     this.casingsBox = el('input', { type: 'checkbox', onchange: e => this.setCasings(e.target.checked, true) });
     this.switchBoxes = {};
@@ -489,7 +491,8 @@ export class View3D {
           switchRow('Game HUD', this.hudBox, { title: "First person: the game's HUD (Promod's layout) - the minimap, ammo and grenades, the hit marker, the teammate under the crosshair" }),
           switchRow('Grenades and dropped weapons', this.itemsBox, { title: "The grenades in flight (their own model, spinning as the demo has it) and the weapons on the ground, where the demo's entities have them" }),
           switchRow('Shell casings', this.casingsBox, { title: "The cases each shot ejects, the game's shell eject effect at the gun's ejection port" }),
-          switchRow('Bullet tracers', this.tracersBox, { title: "The game's bullet tracers: a short glowing streak flying from the muzzle, gone at the impact - for 20 % of the hits the server reports (cg_tracerChance) and half the shots of the player seen in first person (cg_firstPersonTracerChance)" })),
+          switchRow('Bullet tracers', this.tracersBox, { title: "The game's bullet tracers: a short glowing streak flying from the muzzle, gone at the impact - for 20 % of the hits the server reports (cg_tracerChance) and half the shots of the player seen in first person (cg_firstPersonTracerChance)" }),
+          switchRow('Hit damage', this.hitDamageBox, { title: 'The damage and body part of the watched player\'s hits, over the player who was hit, and a cross on the impact. CODTV demos only.' })),
         this.soundRows, el('div', { class: 'grp' }, resetBtn())) },
       { key: 'graphics', title: 'Graphics', hint: 'reloads the 3D map', icon: 'sun', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' }, ...gRows),
@@ -555,6 +558,7 @@ export class View3D {
     for (const k of ACTOR_SWITCHES) this.setActorSwitch(k, DISPLAY[k]);
     this.setHud(DISPLAY.hud);
     this.setTracers(DISPLAY.tracers);
+    this.setHitDamage(DISPLAY.hitDamage);
     this.soundWanted = DISPLAY.sound;
     this.setSound(DISPLAY.sound);
     this.soundVolume = DISPLAY.volume; this.soundVol.value = String(DISPLAY.volume);
@@ -619,6 +623,13 @@ export class View3D {
     this.tracers.enabled = on;
     if (this.tracersBox) this.tracersBox.checked = on;
     if (user) store(K.tracers, on ? 'on' : 'off');
+    this.needsRender = true;
+  }
+  /** CODTV hit numbers over the player who was hit, for the watched shooter */
+  setHitDamage(on, user = false) {
+    this.actors.hitDamage = on;
+    if (this.hitDamageBox) this.hitDamageBox.checked = on;
+    if (user) store(K.hitDamage, on ? 'on' : 'off');
     this.needsRender = true;
   }
   /** the hint while the sound is wanted and the page has had no click yet */
@@ -924,6 +935,8 @@ export class View3D {
     this.hudFrame.end();
     if (!this.exporting) {
       this.actors.projectLabels(this.camera, this.w, this.h, hideClient);
+      this.actors.projectHitDamage(this.camera, this.w, this.h, this.t || 0,
+        this.R.focus != null ? this.R.focus : this.M.followedAt(this.t || 0));
       this.effects.projectLabels(this.camera, this.w, this.h);
     }
     // work that goes on over several frames: the effects' collision simulations past this frame's budget (fx.js), a lamp's

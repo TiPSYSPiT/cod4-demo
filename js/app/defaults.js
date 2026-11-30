@@ -18,6 +18,7 @@ export const DEFAULTS = {
     items: true,
     casings: true,
     tracers: false,
+    hitDamage: true,
     sound: true,
     volume: 0.3
   },
@@ -38,7 +39,7 @@ export const DISPLAY_KEYS = {
   players: 'cod4demo.players', props: 'cod4demo.props', xray: 'cod4demo.xray',
   viewLines: 'cod4demo.viewLines', rings: 'cod4demo.rings', enemyNames: 'cod4demo.enemyNames',
   killfeed: 'cod4demo.killfeed', hud: 'cod4demo.hud', items: 'cod4demo.items', casings: 'cod4demo.casings',
-  tracers: 'cod4demo.tracers', sound: 'cod4demo.sound', volume: 'cod4demo.sound.volume'
+  tracers: 'cod4demo.tracers', hitDamage: 'cod4demo.hitDamage', sound: 'cod4demo.sound', volume: 'cod4demo.sound.volume'
 };
 export const GRAPHICS_KEY = 'cod4demo.graphics';
 export const CAMERA_KEY = 'cod4demo.camera2';     // the camera mode, stored only by the viewer's own choice

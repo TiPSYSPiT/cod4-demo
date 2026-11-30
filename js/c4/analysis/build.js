@@ -453,7 +453,11 @@ C4.define('build', function (C4) {
       const t = rel(r[0]), w = weaponName(PARM_WEAPON.has(r[2]) ? r[3] : r[4], t);
       return { t, client: r[1], event: r[2], weapon: w, label: w ? W.label(w) : null };
     }).filter(e => e.t >= mapWindow.start && e.t < mapWindow.end);
-    const events = C4.events.buildEvents({ weapItems, commands, rounds, kills, slotEvents: col.slotEvents.map(s => ({ t: rel(s.t) - (s.t === col.firstTime ? 1 : 0), client: s.client, kind: s.kind })), resolver, povClient, playerName, endTime, status, halftimes: R.halftimes, halftimeFromSound: R.halftimeFromSound, phaseAt, bomb: R.bomb });
+    const codtvHits = (col.codtvHits || []).map(h => {
+      const t = rel(h.t);
+      return Object.assign({}, h, { t, weapon: weaponName(h.weapon, t) });
+    }).filter(h => h.t >= mapWindow.start && h.t < mapWindow.end);
+    const events = C4.events.buildEvents({ weapItems, commands, rounds, kills, slotEvents: col.slotEvents.map(s => ({ t: rel(s.t) - (s.t === col.firstTime ? 1 : 0), client: s.client, kind: s.kind })), resolver, povClient, playerName, endTime, status, halftimes: R.halftimes, halftimeFromSound: R.halftimeFromSound, phaseAt, bomb: R.bomb, codtvHits });
     const leftAt = new Map(), joinedAt = new Map();
     for (const e of events) {
       if (e.type === 'left' && e.clients.length) leftAt.set(e.clients[0], e.t);
@@ -674,6 +678,7 @@ C4.define('build', function (C4) {
       states: col.povStates.map(s => Object.assign({}, s, { t: rel(s.t) })),
       hitsTaken: col.hitsTaken.map(h => ({ t: rel(h.t), victim: h.victim, attacker: h.attacker, weapon: weaponName(h.weapon, rel(h.t)) })),
       povImpacts: col.povImpacts.map(h => ({ t: rel(h.t), weapon: weaponName(h.weapon, rel(h.t)), headshot: h.headshot, lethal: h.lethal, victim: h.victim, dist: h.dist })),
+      codtvHits,
       sounds, kills, rounds, phaseAt, roundAt: C4.events.roundAt, sideAt: teams.rawSideAt, weaponName,
       grenades, povTrack: povClient != null ? positions[povClient] : null, playerName
     });
@@ -764,6 +769,8 @@ C4.define('build', function (C4) {
       // damage statistics of the recording player (povDamage.js) and own-kill metrics
       // of the POV team (ownKills.js) - the sources of the POV tab
       povDamage, ownKills,
+      // CODTV bullet hits recorded in this demo: damage, body part, shooter and victim
+      codtvDamage: codtvHits,
       // position / state of the bomb over time (S&D, events.js bombTrack) - drawn by the map tab
       bombTrack,
       // fire events seen per client (the POV / followed player: player state ring; others: while in the

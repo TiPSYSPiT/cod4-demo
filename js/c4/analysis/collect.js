@@ -15,7 +15,7 @@ C4.define('collect', function (C4) {
   // entityState word offsets (as in the 2D viewer's Python reference parser, states.py)
   const E_TYPE = 1, E_EFLAGS = 2, E_POS_TRTYPE = 3, E_POS_TRTIME = 4, E_POS = 6, E_VEL = 9,
     E_APOS = 15, E_U0 = 21, E_OTHER = 29, E_ATTACKER = 30, E_CLIENTNUM = 35, E_EVENTPARM = 39,
-    E_EVENTSEQ = 40, E_EVENTS = 41, E_EVENTPARMS = 45, E_WEAPON = 49, E_SURFTYPE = 33, E_UN1 = 53,
+    E_EVENTSEQ = 40, E_EVENTS = 41, E_EVENTPARMS = 45, E_WEAPON = 49, E_SURFTYPE = 33, E_UN1 = 53, E_UN2 = 54,
     E_INDEX = 34,                       // model index (config string MODELS + index)
     E_WEAPONMODEL = 50,                 // the world model variant of the weapon (worldModel[n]: camouflage)
     E_SOLID = 38;
@@ -29,6 +29,9 @@ C4.define('collect', function (C4) {
   const BOMB_OBJ_ICON = 'compass_waypoint_bomb';
   const SITE_OBJ_RE = /^compass_waypoint_(?:defend|defuse)_([ab])$/;
   const SURF_FLESH = 7;
+  const CODTV_HITLOC = [null, 'helmet', 'head', 'neck', 'torso_upper', 'torso_lower',
+    'right_arm_upper', 'left_arm_upper', 'right_arm_lower', 'left_arm_lower', 'right_hand', 'left_hand',
+    'right_leg_upper', 'left_leg_upper', 'right_leg_lower', 'left_leg_lower', 'right_foot', 'left_foot', 'gun'];
   const IMPACT_VICTIM_DIST = 80;    // bullet impact -> nearest player within this distance = victim (≈)
   const EXPLOSIONS = new Set([K.EV.GRENADE_EXPLODE, K.EV.FLASHBANG_EXPLODE, K.EV.CUSTOM_EXPLODE,
     K.EV.CUSTOM_EXPLODE_NOMARKS, K.EV.ROCKET_EXPLODE, K.EV.ROCKET_EXPLODE_NOMARKS]);
@@ -205,6 +208,10 @@ C4.define('collect', function (C4) {
       sndEvents: [], sndEntEvents: [], loopSounds: [],
       // EV_BULLET_HIT on flesh shot by the POV: {t, weapon, headshot, lethal, victim (nearest player) | null, dist}
       povImpacts: [],
+      /* CODTV: a player hit whose un2 carries the damage. Byte 0 is 1, byte 1 is the hit location,
+       * the high 16 bits are the damage, attackerEntityNum is the victim. Only a shot whose start
+       * sits next to the shooter is kept, so a stock demo's leftover un2 is not a hit. */
+      codtvHits: [],
       // lethal flesh impacts of every shooter: {t, shooter, weapon, head} - the weapon of headshot kills
       lethalImpacts: [],
       // per client: times of his shots by source - fire events (entity / player state ring), bullet
@@ -679,6 +686,31 @@ C4.define('collect', function (C4) {
       return true;
     }
 
+    /* CODTV player hit: un2 mark 1, hit location, damage, victim in attackerEntityNum.
+     * The shot start has to sit next to the shooter. A stock demo leaves un2 at 0. */
+    function codtvPlayerHit(t, st) {
+      const packed = st[E_UN2] | 0;
+      if ((packed & 0xff) !== 1) return null;
+      const loc = (packed >>> 8) & 0xff;
+      const damage = (packed >>> 16) & 0xffff;
+      if (loc > 18 || damage <= 0 || damage > 1000) return null;
+      const shooter = st[E_OTHER] | 0;
+      const victim = st[E_ATTACKER] | 0;
+      if (shooter >= 64 || victim >= 64 || victim === shooter) return null;
+      const p = lastPos.get(shooter);
+      if (!p || t - p[0] > 300) return null;
+      const dist = Math.hypot(u2f(st[E_U0]) - p[1], u2f(st[E_U0 + 1]) - p[2], u2f(st[E_U0 + 2]) - p[3]);
+      if (dist < 8 || dist > 140) return null;
+      const vp = lastPos.get(victim);
+      if (!vp || t - vp[0] > 300) return null;
+      const atVictim = Math.hypot(u2f(st[E_POS]) - vp[1], u2f(st[E_POS + 1]) - vp[2], u2f(st[E_POS + 2]) - vp[3]);
+      if (atVictim > IMPACT_VICTIM_DIST) return null;
+      return {
+        t, shooter, victim, damage, hitloc: CODTV_HITLOC[loc] || null, weapon: st[E_WEAPON] | 0,
+        x: R(u2f(st[E_POS])), y: R(u2f(st[E_POS + 1])), z: R(u2f(st[E_POS + 2]))
+      };
+    }
+
     function onEventEntity(t, num, st, ev) {
       if (ev === K.EV.OBITUARY) {
         const victim = st[E_OTHER], attacker = st[E_ATTACKER], parm = st[E_EVENTPARM];
@@ -707,6 +739,8 @@ C4.define('collect', function (C4) {
       if (ev === K.EV.BULLET_HIT) {
         c.impacts.push([t, R(u2f(st[E_POS])), R(u2f(st[E_POS + 1])), R(u2f(st[E_POS + 2])), st[E_EVENTPARM],
           st[E_SURFTYPE], st[E_WEAPON], st[E_UN1], st[E_OTHER]]);
+        const hit = codtvPlayerHit(t, st);
+        if (hit) c.codtvHits.push(hit);
       }
       if (ev === K.EV.BULLET_HIT && st[E_SURFTYPE] === SURF_FLESH && st[E_OTHER] < 64) {
         // every bullet impact on a player proves a shot of the shooter (otherEntityNum)
