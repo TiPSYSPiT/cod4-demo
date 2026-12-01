@@ -206,8 +206,10 @@ async function fetchEntities(dir) {
 }
 
 /** the world mesh + props + objectives of an exported map -> {group, info, bounds}. files: fetchMapFiles() of this map,
- *  started earlier (asked for again if its world.json failed then) */
-export async function loadWorld(mapName, { onProgress, gameLighting = true, files = null } = {}) {
+ *  started earlier (asked for again if its world.json failed then). step(key, 'start' | 'end', note): the load's steps
+ *  (main.js, loadSteps.js) - 'world' (its geometry: world.bin's progress comes through onProgress), 'light' (the light grid
+ *  and the reflection probes), 'props' (the map models built) */
+export async function loadWorld(mapName, { onProgress, gameLighting = true, files = null, step = () => {} } = {}) {
   const t0 = performance.now();
   let F = files && files.name === mapName && files.gameLighting === gameLighting ? files : null;
   if (F) { try { await F.info; } catch (err) { F = null; } }
@@ -294,14 +296,18 @@ export async function loadWorld(mapName, { onProgress, gameLighting = true, file
   group.add(mesh);
   const out = { group, info, mesh, skippedGroups: skipped, props: null, sites: [], brushModels: brush ? brush.models : [] };
   out.worldMs = performance.now() - t0;
+  step('world', 'end');
   // the light grid: the game's lighting of players and props (lighting.js)
   out.lightGrid = null;
   out.probes = null;
+  step('light', 'start');
   if (gameLighting) {
     try { out.lightGrid = await F.lightGrid; } catch (err) { console.warn('light grid not loaded:', err); }
     // the reflection probes (specular maps of the world, props and players)
     try { out.probes = await F.probes; } catch (err) { console.warn('reflection probes not loaded:', err); }
   }
+  step('light', 'end', !gameLighting ? 'scene lights' : out.lightGrid ? '' : 'not loaded');
+  step('props', 'start');
   try {
     const pf = await F.propFiles;
     const tp = performance.now();
@@ -309,7 +315,8 @@ export async function loadWorld(mapName, { onProgress, gameLighting = true, file
     out.props = pf ? Props.build(pf, f => texture(f, true), out.lightGrid, out.probes) : null;
     if (out.props) group.add(out.props.group);
     out.propsMs = performance.now() - tp;
-  } catch (err) { console.warn('props not loaded:', err); }
+    step('props', 'end', out.props ? '' : 'none');
+  } catch (err) { console.warn('props not loaded:', err); step('props', 'end', 'not loaded'); }
   // the objectives, and the map's script models (destructible cars, ...: scriptModels.js)
   try {
     const { ents, collision } = await F.entities;

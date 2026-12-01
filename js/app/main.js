@@ -11,6 +11,8 @@ import { armAudio } from './audioUnlock.js';
 import { ScoresOverlay } from './scoresOverlay.js';
 import { migrateSettings } from './settings.js';
 import { demoLinkParams, checkDemoUrl, demoName, downloadDemo } from './demoUrl.js';
+import { VIEWER_KEYS, viewerSwitch } from './defaults.js';
+import { LoadTrack } from './loadSteps.js';
 import '../c4/ui/killfeed.js';           // C4.killfeed: the game's kill feed of the 3D view and of both video exports
 
 const C4 = window.C4;
@@ -30,6 +32,33 @@ const state = { data: null, fileInfo: null, worker: null, loadId: 0, replay: nul
 try { const v = localStorage.getItem(VIEW_KEY); if (v === '2d' || v === '3d') state.view = v; } catch (err) { /* storage blocked */ }
 
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/* the FPS counter (Layers popover, Viewer: replay.js; ported from the CoD2 viewer): off by default, remembered (defaults.js,
+ * cleared by Reset to defaults); its module (fps.js) is loaded only once it shows - not part of the page's start */
+const fps = {
+  on: viewerSwitch('fps'),
+  shown: false, meter: null, loading: null, box: null,
+  /** user: the viewer's own switch (remembered); otherwise (Reset to defaults) only applied */
+  set(on, user = false) {
+    this.on = !!on;
+    if (user) try { localStorage.setItem(VIEWER_KEYS.fps, this.on ? 'on' : 'off'); } catch (err) { /* this visit only */ }
+    if (this.box && this.box.checked !== this.on) this.box.checked = this.on;
+    this.sync();
+  },
+  /** the Layers popover's checkbox of the demo shown (replay.js) */
+  bind(box) { this.box = box; box.checked = this.on; },
+  /** a demo shown (or gone) */
+  show(shown) { this.shown = !!shown; this.sync(); },
+  sync() {
+    if (this.meter) { this.meter.set(this.on && this.shown); return; }
+    if (this.on && this.shown && !this.loading) {
+      this.loading = import('./fps.js').then(m => {
+        this.meter = new m.FpsMeter($('viewport'), () => (state.replay ? state.replay.readFrames() : { frames: 0, max: 0 }));
+        this.sync();
+      }, err => { this.loading = null; console.warn('The FPS counter could not be loaded:', err.message); });
+    }
+  }
+};
 
 /* ---- app facade (used by the UI modules of js/c4/ui: scoreboard, rounds, chat, events, popups) ---- */
 const app = {
@@ -68,6 +97,7 @@ const app = {
     return cssVar(key === state.blueTeam ? '--team-blue' : '--team-red');
   },
   get blueTeam() { return state.blueTeam; },
+  fps,
   /** the team's shape next to its colour (colour-blind safe): ▲ the blue team, ◆ the red one (css: .tmark) */
   teamMark(key) {
     if (key !== 'A' && key !== 'B') return null;
@@ -105,13 +135,51 @@ function applyTeamColors(data) {
   }
 }
 
+/* ---- a demo's load, step by step (loadSteps.js, ported from the CoD2 viewer): the steps its start will take - a link's
+ * download, the file, the parse, the analysis, then the view it opens in (3D: its code, the map geometry, the lighting, the
+ * map models, the textures, the shaders, the first frame; 2D: the map image). In the progress area until the viewer is up,
+ * then over the view (show); the views report through replay.loadTrack. The weights: the steps' shares of the time a 3D start
+ * took, measured in Chrome and Firefox (2026-12-01: demos of 15 and 56 MB, mp_backlot_x / mp_crash): the textures most of it
+ * (they come in beside the other steps, from the map's geometry to after the first frame), then the parse, the shaders and the
+ * first frame (in Firefox the shaders are compiled inside it); the map's files mostly arrive while the demo is still parsed ---- */
+const STEPS_3D = [['code3d', '3D code', 'Loading the 3D code (three.js)', 2], ['world', 'Map geometry', 'Loading the map geometry', 6],
+  ['light', 'Lighting', 'Loading the lighting', 1], ['props', 'Map models', 'Building the map models', 3],
+  ['textures', 'Textures', 'Loading the textures', 36], ['shaders', 'Shaders', 'Compiling the shaders', 6], ['frame', 'First frame', 'Drawing the first frame', 6]];
+const STEPS_3D_KEYS = STEPS_3D.map(s => s[0]);
+/** a new load's steps (the previous load's display goes); download: the download's head line (a link, ?demo=), else none */
+function newTrack(download = null) {
+  if (state.track) state.track.dispose();
+  const T = state.track = new LoadTrack();
+  if (download) T.add('download', 'Download', download, 20);
+  T.add('read', 'Reading the file', 'Reading the file', 1).add('parse', 'Parsing', 'Parsing the messages', 14).add('analyse', 'Match analysis', 'Analysing the match', 3);
+  if (wants3d()) {
+    for (const [k, label, doing, w] of STEPS_3D) T.add(k, label, doing, w);
+    // the 3D code: asked for when the page was loaded (preload3d) - there by now, or on its way
+    if (preloaded) T.end('code3d', 'ready');
+    else { T.start('code3d'); preload3d().then(m => { if (m) T.end('code3d'); }); }
+  } else T.add('image', 'Map image', 'Loading the map image', 3);
+  // (the map's files are watched from now: asked for while the demo is parsed - "cache" on the Map geometry step)
+  if (wants3d()) T.watch('world', n => /\/maps3d\/[^/]+\/world\.(json|bin)/.test(n));
+  T.attach({ now: $('progress-label'), total: $('progress-total'), fill: $('progress-fill'), steps: $('progress-steps') });
+  T.onFinish = () => {
+    if (rail.open && rail.open.p.key === 'info') fillInfo(rail.open.p.node);
+    console.info('Demo loaded in ' + (T.total / 1000).toFixed(2) + ' s: ' + T.summary());
+  };
+  return T;
+}
+/** the current load's steps, while they run (the views report through replay.loadTrack) */
+const track = () => (state.track && !state.track.finished ? state.track : null);
+/** a RegExp for exactly this address (Resource Timing: LoadTrack.watch) */
+const exactly = href => new RegExp('^' + href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+
 /* ---- loading ---- */
-/** source: the demo link the file was downloaded from (loadFromLink), else null */
-async function load(file, source = null) {
+/** source: the demo link the file was downloaded from (loadFromLink), else null; T: the steps its download began (a link,
+ *  ?demo=) */
+async function load(file, source = null, T = null) {
   if (state.download) { state.download.abort(); state.download = null; }       // (a file opened while a link downloads)
+  if (state.worker) { state.worker.terminate(); state.worker = null; }         // (a file opened while another one is parsed)
   state.source = source;
   $('copy-link-btn').hidden = true;
-  progressMode(false);
   $('error').hidden = true;
   clear($('warnings'));
   closePop();
@@ -119,29 +187,34 @@ async function load(file, source = null) {
   for (const id of ['export-btn', 'details-btn', 'view-toggle']) $(id).hidden = true;
   document.body.classList.remove('loaded');
   if (state.replay) { state.replay.destroy(); state.replay = null; }
+  fps.show(false);
   $('dropzone').hidden = true;
   $('progress').hidden = false;
-  $('progress-label').textContent = 'Reading ' + file.name + ' …';
-  setProgress(0);
+  if (!T || T.finished) T = newTrack();
+  progressMode(true);                                 // (Cancel: while the file is read and parsed)
+  T.start('read');
   $('file-name').textContent = file.name;
   if (!/\.dm_1$/i.test(file.name)) console.warn('File does not end in .dm_1 - trying anyway.');
   state.fileInfo = { name: file.name, size: file.size, lastModified: file.lastModified };
   const loadId = ++state.loadId;
   let buffer;
   try { buffer = await file.arrayBuffer(); }
-  catch (err) { return fail('The file could not be read: ' + err.message); }
+  catch (err) { return loadId === state.loadId ? fail('The file could not be read: ' + err.message) : undefined; }
   // (a viewer script the browser did not load: loaded again first - the worker is built from the loaded modules)
   try { await C4.scriptsReady(); }
-  catch (err) { return fail('The demo could not be analysed: ' + err.message + '.'); }
+  catch (err) { return loadId === state.loadId ? fail('The demo could not be analysed: ' + err.message + '.') : undefined; }
+  // (another file was opened, or Cancel pressed, while this one was read)
   if (loadId !== state.loadId) return;
-  $('progress-label').textContent = 'Parsing ' + file.name + ' (' + (file.size / 1e6).toFixed(1) + ' MB) …';
+  T.end('read');
+  T.progress('parse', 0, (file.size / 1e6).toFixed(1) + ' MB');
   if (state.worker) { state.worker.terminate(); state.worker = null; }
   const worker = C4.createParserWorker();
   if (!worker) return parseMainThread(buffer, loadId);
   state.worker = worker;
   worker.onmessage = ev => {
     const m = ev.data;
-    if (m.type === 'progress') setProgress(m.value);
+    if (state.worker !== worker) return;               // (cancelled, or another demo opened)
+    if (m.type === 'progress') parsed(T, m.value);
     else if (m.type === 'map') { if (loadId === state.loadId) prefetch3d(m.map); }
     else if (m.type === 'done') { worker.terminate(); state.worker = null; finish(m.data, loadId); }
     else if (m.type === 'error') { worker.terminate(); state.worker = null; failDemo(m.message, m.invalid, m.stack); }
@@ -149,6 +222,7 @@ async function load(file, source = null) {
   worker.onerror = e => {
     e.preventDefault();
     worker.terminate();
+    if (state.worker !== worker) return;
     state.worker = null;
     console.warn('Worker failed, parsing on the main thread instead.', e.message);
     parseMainThread(buffer, loadId);
@@ -156,11 +230,22 @@ async function load(file, source = null) {
   worker.postMessage({ buffer, fileInfo: state.fileInfo }, [buffer]);
 }
 
+/** the parse's progress (the bytes read: 0..1); at 1 the parse is done and the analysis begins (build.js) */
+function parsed(T, f) {
+  if (!T) return;
+  if (f < 1) T.progress('parse', f, Math.round(f * 100) + ' %');
+  else { T.end('parse'); T.start('analyse'); }
+}
+
 function parseMainThread(buffer, loadId) {
-  $('progress-label').textContent += ' (main thread - the page may freeze briefly)';
+  if (loadId !== state.loadId) return;
+  const T = track();
+  if (T) T.progress('parse', 0, 'on the main thread - the page may freeze briefly');
+  progressMode(false);                                // (nothing to cancel: the page itself parses)
   setTimeout(() => {
+    if (loadId !== state.loadId) return;
     let data;
-    try { data = C4.analyzeDemo(new Uint8Array(buffer), state.fileInfo, setProgress); }
+    try { data = C4.analyzeDemo(new Uint8Array(buffer), state.fileInfo, f => parsed(T, f)); }
     catch (err) { return failDemo(err.message, err instanceof C4.demo.DemoError, err.stack); }
     finish(data, loadId);
   }, 30);
@@ -168,6 +253,8 @@ function parseMainThread(buffer, loadId) {
 
 function finish(data, loadId) {
   if (loadId !== state.loadId) return;
+  const T = track();
+  if (T) { T.end('parse'); T.end('analyse'); }
   // "unseen" of the own-kill metrics (ownKills.js) is the view cones' verdict: the 2D viewer's sight test through the
   // map geometry is not part of this viewer - the summary says so
   if (data.ownKills) data.ownKills.sight = { method: 'cone', map: data.meta.map || null, reason: 'sight lines are not tested in this viewer' };
@@ -190,6 +277,7 @@ function failDemo(message, invalid, stack) {
 /** hint: a line with what to do; openButton: "Open demo" in the box (the fallback of a demo link); title: the bold start */
 function fail(message, stack, { hint = null, openButton = false, title = 'Error: ' } = {}) {
   if (stack) console.error(stack);
+  if (state.track) { state.track.dispose(); state.track = null; }
   progressMode(false);
   $('progress').hidden = true;
   $('dropzone').hidden = false;
@@ -202,11 +290,15 @@ function fail(message, stack, { hint = null, openButton = false, title = 'Error:
   box.hidden = false;
 }
 
-function setProgress(v) { $('progress-fill').style.width = Math.round(v * 100) + '%'; }
-/** the progress section while a demo link downloads: the Cancel button, the bar running without a known size */
-function progressMode(download, indeterminate = false) {
-  $('progress-cancel').hidden = !download;
-  $('progress').classList.toggle('indeterminate', download && indeterminate);
+/** the progress section's Cancel button: while a demo downloads, is read or parsed */
+function progressMode(cancel) { $('progress-cancel').hidden = !cancel; }
+/** Cancel: the download stops (the link's own message: cancelled), or the file's reading and parsing (the worker ends) */
+function cancelLoad() {
+  if (state.download) { state.download.abort(); return; }
+  if ($('progress').hidden) return;
+  if (state.worker) { state.worker.terminate(); state.worker = null; }
+  ++state.loadId;
+  fail('Loading ' + ($('file-name').textContent || 'the demo') + ' was cancelled.', null, { title: '' });
 }
 
 /* ---- a demo link: ?demoUrl=<https URL>[&name=][&autoplay=1], also after # (demoUrl.js) ---- */
@@ -220,23 +312,20 @@ async function loadFromLink(p) {
   $('dropzone').hidden = true;
   $('progress').hidden = false;
   $('file-name').textContent = name;
-  const label = 'Downloading ' + name + ' from ' + url.hostname + ' …';
-  $('progress-label').textContent = label;
-  setProgress(0);
-  progressMode(true, true);
+  if (state.worker) { state.worker.terminate(); state.worker = null; }
+  ++state.loadId;
+  const T = newTrack('Downloading ' + name + ' from ' + url.hostname);
+  T.start('download');
+  T.watch('download', exactly(url.href));
+  progressMode(true);
   const ctrl = new AbortController();
   state.download = ctrl;
-  const mb = n => (n / 1e6).toFixed(1) + ' MB';
   let file;
   try {
     file = await downloadDemo(url, name, {
       signal: ctrl.signal,
-      onProgress: (f, n) => {
-        if (state.download !== ctrl) return;
-        progressMode(true, f == null);
-        if (f != null) setProgress(f);
-        $('progress-label').textContent = label + ' ' + (f != null ? Math.round(f * 100) + ' % (' + mb(n) + ')' : mb(n));
-      }
+      // (no length: the bytes so far, the bar does not move - no made-up share)
+      onProgress: (f, n) => { if (state.download === ctrl) T.progress('download', f != null ? f : 0, mb(n) + (f != null ? ' · ' + Math.round(f * 100) + ' %' : '')); }
     });
   } catch (err) {
     if (state.download !== ctrl) return;               // (replaced: a file was opened meanwhile)
@@ -245,7 +334,29 @@ async function loadFromLink(p) {
   }
   if (state.download !== ctrl) return;
   state.download = null;
-  load(file, { url: url.href, name, autoplay: p.autoplay });
+  T.end('download');
+  load(file, { url: url.href, name, autoplay: p.autoplay }, T);
+}
+
+const mb = n => (n / 1e6).toFixed(1) + ' MB';
+/** a demo of this site (?demo=): fetched with its progress (the bytes of its length) -> a File */
+async function fetchSiteDemo(url, T) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const fileName = decodeURIComponent(url.pathname.split('/').pop()) || 'demo.dm_1';
+  const size = Number(r.headers.get('content-length')) || 0, enc = r.headers.get('content-encoding');
+  const total = enc && enc !== 'identity' ? 0 : size;        // (a compressed answer's length is not the file's)
+  if (!r.body || !r.body.getReader) return new File([await r.blob()], fileName, { lastModified: Date.now() });
+  const reader = r.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    n += value.length;
+    T.progress('download', total ? n / total : 0, mb(n) + (total ? ' of ' + mb(total) : ''));
+  }
+  return new File(parts, fileName, { lastModified: Date.now() });
 }
 
 /** a demo link that did not load: the message, the hint and "Open demo"; a cancel is a note, not an error */
@@ -299,7 +410,10 @@ function show(data) {
   if (state.scores) state.scores.destroy();
   state.scores = new ScoresOverlay($('viewport'), replay);   // the scoreboard while Tab is held
   window.cod4 = { replay, match, data };            // debugging handle
+  const T = track();
+  if (T) { replay.loadTrack = T; T.detach(); T.panelIn($('viewport')); }
   replay.addView(new View2D(replay, $('viewport')));
+  fps.show(true);
   // deep link: ?view=2d|3d&t=<match time in seconds>&focus=<player name>
   const q = new URLSearchParams(location.search);
   if (q.get('t') != null) replay.seek(Number(q.get('t')) * 1000);
@@ -323,12 +437,12 @@ function wants3d() {
  *  will open in 3D: once the page itself is loaded, while the viewer picks a file or a demo link downloads - instead of
  *  after the demo's analysis, module level by module level. Only a head start: load3d imports the same modules (from the
  *  browser's module map by then) and reports what fails. -> the view's module, or null */
-let preloading = null;
+let preloading = null, preloaded = false;
 function preload3d() {
   if (!preloading) {
     preloading = Promise.all([import('three'), import('three/addons/controls/OrbitControls.js')])
       .then(() => import('../view3d/view3d.js'))
-      .then(m => { m.warm3d(); return m; })
+      .then(m => { m.warm3d(); preloaded = true; return m; })
       .catch(() => null);
   }
   return preloading;
@@ -391,6 +505,10 @@ async function setView(key, user = false) {
     }
   }
   state.view = key;
+  // (the load expected 3D and the demo shows 2D - the viewer's choice, or 3D failed: its steps will not come, or not now -
+  // a 3D view that is hidden draws no first frame)
+  const T = R.loadTrack && !R.loadTrack.finished ? R.loadTrack : null;
+  if (T && key === '2d') T.skip(STEPS_3D_KEYS, 'not shown');
   for (const b of $('view-toggle').querySelectorAll('button')) b.classList.toggle('active', b.dataset.view === key);
   document.body.dataset.view = key;
   R.setView(key);
@@ -470,7 +588,9 @@ function fillInfo(node) {
   if (v && v.key === '2d') keys.push(['Q / E', 'Rotate the map'], ['Wheel / drag', 'Zoom / pan, double-click: reset']);
   if (v && v.key === '3d') keys.push(['C', 'Cycle the camera'], ['X', 'X-Ray: off / players / players + names'], ['W A S D, R / F', 'Free camera: move, up / down (Shift: fast)']);
   const text = v && v.info ? v.info.text : '';
+  const L = state.track && state.track.finished && state.track.total != null && R && R.loadTrack === state.track ? state.track : null;
   node.replaceChildren(state.info,
+    L ? el('div', { class: 'grp' }, el('h4', null, 'Loaded in ' + (L.total < 1000 ? Math.round(L.total) + ' ms' : (L.total / 1000).toFixed(1) + ' s')), el('p', { class: 'info-text' }, L.summary())) : '',
     text ? el('div', { class: 'grp' }, el('h4', null, v.key === '2d' ? 'Map image' : 'Map data'), el('p', { class: 'info-text' + (v.info.warn ? ' warn' : '') }, text)) : '',
     el('div', { class: 'grp' }, el('h4', null, 'Shortcuts'),
       el('dl', { class: 'keys' }, keys.map(([k, what]) => [el('dt', null, el('kbd', null, k)), el('dd', null, what)]))));
@@ -538,7 +658,7 @@ function init() {
   $('file-input-2').addEventListener('change', e => { onFiles(e.target.files); e.target.value = ''; });
   $('export-btn').addEventListener('click', exportJson);
   $('copy-link-btn').addEventListener('click', copyLink);
-  $('progress-cancel').addEventListener('click', () => { if (state.download) state.download.abort(); });
+  $('progress-cancel').addEventListener('click', cancelLoad);
   $('details-btn').addEventListener('click', () => showDetails($('details').hidden));
   $('details-close').addEventListener('click', () => showDetails(false));
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -605,19 +725,33 @@ function init() {
   if (wants3d() && new URLSearchParams(location.search).get('debug') !== 'models') {
     if (document.readyState === 'complete') preload3d(); else window.addEventListener('load', () => preload3d(), { once: true });
   }
+  // a file picked or dropped while the page was loading (index.html's boot script kept it): opened now
+  const boot = window.C4boot;
+  const pending = boot && boot.pending;
   const link = demoLinkParams();
   const demoUrl = link ? null : new URLSearchParams(location.search).get('demo');
-  if (link) loadFromLink(link);
+  if (pending) onFiles([pending]);
+  else if (link) loadFromLink(link);
   else if (demoUrl) {
     let url = null;
     try { url = new URL(demoUrl, location.href); } catch (err) { /* not a URL */ }
     if (!url || url.origin !== location.origin) fail('?demo= opens only a demo file on this site (a path such as demos/my.dm_1).');
     else {
-      fetch(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
-        .then(b => load(new File([b], decodeURIComponent(url.pathname.split('/').pop()) || 'demo.dm_1', { lastModified: Date.now() })))
-        .catch(err => fail('Could not load ' + demoUrl + ': ' + err.message));
+      const fileName = decodeURIComponent(url.pathname.split('/').pop()) || 'demo.dm_1';
+      $('dropzone').hidden = true;
+      $('progress').hidden = false;
+      $('file-name').textContent = fileName;
+      const T = newTrack('Loading ' + fileName);
+      T.start('download');
+      T.watch('download', exactly(url.href));
+      const loadId = state.loadId;
+      fetchSiteDemo(url, T)
+        .then(file => { if (loadId === state.loadId && !T.finished) { T.end('download'); load(file, null, T); } })
+        .catch(err => { if (loadId === state.loadId) fail('Could not load ' + demoUrl + ': ' + err.message); });
     }
   }
+  // the app is up: the page's loading indicator records the time and fades out (index.html)
+  if (boot && boot.done) boot.done();
 }
 /* Fullscreen: the stage (the view with its HUD) as the browser's fullscreen element - the top bar, score pill, rail,
  * panel and map tools hidden (css .stage.fs). The player bar is hidden too, over the view when it shows (the view and

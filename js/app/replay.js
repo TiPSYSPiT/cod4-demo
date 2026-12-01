@@ -10,6 +10,13 @@ const CFG = C4.mapConfig;
 const PF = C4.collect.PF;
 const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
+/** the FPS counter's checkbox (main.js fps: it follows Reset to defaults) */
+function fpsBox(fps) {
+  const box = el('input', { type: 'checkbox', onchange: e => fps.set(e.target.checked, true) });
+  fps.bind(box);
+  return box;
+}
+
 export class Replay {
   /** dom: {viewport, controls, teams, feed, head (the drawer's header: round and status)} */
   constructor(match, app, dom) {
@@ -33,6 +40,10 @@ export class Replay {
     this.listeners = new Set();
     this.pb = new C4.Playback(t => this.frame(t));
     this.pb.active = true;
+    // the frames the active view drew (the FPS counter, fps.js): countFrame / readFrames
+    this.frames = 0;
+    this.frameMax = 0;
+    this.lastFrame = null;
     this.buildControls();
     this.buildTeamPanel();
     this.setScope(-1);
@@ -143,7 +154,11 @@ export class Replay {
           this.d.items && this.d.items.length ? sw('Dropped weapons', 'items', "2D map: the weapons on the ground as the game's weapon icon, turned as they lie (where the demo has them)") : null,
           sw('Intermission camera', 'mapCams', "The map's intermission camera (mp_global_intermission): where the game puts the view between rounds and after the match"),
           sw('Hurt triggers', 'hurt', "The map's hurt triggers (trigger_hurt: kill planes under the map, edges): their boxes and damage")),
-        nades) };
+        nades,
+        // the viewer's own (main.js, fps.js): not a layer of the map, but the one popover of both views
+        this.app.fps ? el('div', { class: 'grp' }, el('h4', null, 'Viewer'),
+          C4.ui.switchRow('FPS counter', fpsBox(this.app.fps),
+            { title: 'The frames per second the view draws, the mean time between them and the longest gap between two frames, top right (a paused view draws none: idle). Remembered; off after Reset to defaults' })) : null) };
   }
 
   setScope(i) {
@@ -391,6 +406,24 @@ export class Replay {
       row.tr.classList.toggle('hover', this.hover === cl);
       row.tr.classList.toggle('focus', this.focus === cl);
     }
+  }
+
+  /* ---------- the frames drawn (the FPS counter: fps.js) ---------- */
+  /** a view drew a frame (view2d.js draw, the 3D view's loop - not the exports' frames): now, the animation frame's time;
+   *  tick: the number of that animation frame in its loop, src: the loop - two frames of one loop in a row give the gap
+   *  between them (the longest one of a window is the counter's "max"; frames not drawn in a row - the view had nothing to
+   *  draw in between - give none) */
+  countFrame(now, tick, src) {
+    this.frames++;
+    const L = this.lastFrame;
+    if (L && L.src === src && tick === L.tick + 1 && now - L.now > this.frameMax) this.frameMax = now - L.now;
+    if (L) { L.now = now; L.tick = tick; L.src = src; } else this.lastFrame = { now, tick, src };
+  }
+  /** -> {frames: drawn so far, max: the longest gap since the last read (ms)}; the max starts again */
+  readFrames() {
+    const r = { frames: this.frames, max: this.frameMax };
+    this.frameMax = 0;
+    return r;
   }
 
   /* ---------- one frame ---------- */

@@ -22,6 +22,10 @@ export const DEFAULTS = {
     sound: true,
     volume: 0.3
   },
+  // the viewer's own (both views: the Layers popover's "Viewer" group)
+  viewer: {
+    fps: false               // the FPS counter over the view (fps.js)
+  },
   graphics: {
     lighting: 'game',        // 'game' / 'scene'
     shadows: 'on',           // 'on' / 'off'
@@ -44,6 +48,7 @@ export const DISPLAY_KEYS = {
   killfeed: 'cod4demo.killfeed', hud: 'cod4demo.hud', items: 'cod4demo.items', casings: 'cod4demo.casings',
   tracers: 'cod4demo.tracers', hitDamage: 'cod4demo.hitDamage', sound: 'cod4demo.sound', volume: 'cod4demo.sound.volume'
 };
+export const VIEWER_KEYS = { fps: 'cod4demo.fps' };      // 'on' / 'off'
 export const GRAPHICS_KEY = 'cod4demo.graphics';
 export const CAMERA_KEY = 'cod4demo.camera2';     // the camera mode, stored only by the viewer's own choice
 
@@ -54,10 +59,18 @@ export function displaySwitch(key) {
   return v === 'on' ? true : v === 'off' ? false : DEFAULTS.display[key];
 }
 
-/** forget every saved Display and Graphics choice and the camera mode */
+/** a viewer switch (VIEWER_KEYS): the saved choice, else the default */
+export function viewerSwitch(key) {
+  let v = null;
+  try { v = localStorage.getItem(VIEWER_KEYS[key]); } catch (err) { /* default */ }
+  return v === 'on' ? true : v === 'off' ? false : DEFAULTS.viewer[key];
+}
+
+/** forget every saved Display, Graphics and viewer choice and the camera mode */
 export function clearOptions() {
   try {
     for (const k of Object.values(DISPLAY_KEYS)) localStorage.removeItem(k);
+    for (const k of Object.values(VIEWER_KEYS)) localStorage.removeItem(k);
     localStorage.removeItem(GRAPHICS_KEY);
     localStorage.removeItem(CAMERA_KEY);
   } catch (err) { /* not stored */ }

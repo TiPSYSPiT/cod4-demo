@@ -1054,8 +1054,22 @@ py tools/check_deploy.py check --url https://<user>.github.io/<repo>/
 downloads of demo links (above); `blob:` is for the workers (the parser's, the GIF encoder's and the texture decoder's - all three are built
 from a Blob, no worker file is loaded: `worker-src blob:`) and for the images the texture decoder hands over (`img-src`); `data:` is for
 one SVG in the stylesheet. There is no `media-src`: the viewer has no audio or video element (the sounds are fetched and decoded -
-`connect-src`). Its `sha256-…` is the hash of the inline import map: after changing the import map (the CDN alternative also
-needs its host in `script-src`) compute the new hash, or the page stops loading three.js.
+`connect-src`). Its two `sha256-…` values are the hashes of the two inline scripts: the page's loading indicator (the boot
+script in the head) and the import map. After changing either (the CDN alternative of the import map also needs its host in
+`script-src`) compute the new hash - the browser hashes the script's text with LF line ends - or the script does not run (no
+loading indicator; no three.js). `py tools/audit/site_audit.py` reports an inline script whose hash is missing.
+
+**Loading info**: while the page itself loads, the drop zone shows the loading indicator (index.html's boot script: page and
+styles, fonts, the demo parser, the match analysis, the interface, the app modules - shown only when the page takes longer
+than 150 ms; a file dropped meanwhile is opened when the page is ready). A demo's load shows its steps with their times and a
+bar (`js/app/loadSteps.js`): the download (a link, `?demo=`), reading the file, parsing (its progress), the match analysis,
+then the 3D view's code, map geometry, lighting, map models, textures (n of m), shaders and its first frame - or the 2D map
+image; "cache" marks a step whose files came from the browser's cache. Cancel stops a download, the reading and the parsing.
+The times are in the info popover afterwards ("Loaded in") and in the console.
+
+**FPS counter** (Layers popover, Viewer; off by default, remembered, off again by Reset to defaults): the frames the view
+draws per second, the mean time between them and the longest gap between two frames in a row, twice a second, top right
+(`js/app/fps.js`, loaded only when switched on). A paused view that draws nothing shows "idle". Not in the video exports.
 
 **Stored settings** (`js/app/defaults.js`, `js/app/settings.js`): the viewer remembers its settings in the browser's `localStorage`,
 all under the prefix `cod4demo.`: the Display options (`cod4demo.players`, `.props`, `.xray`, `.viewLines`, `.rings`, `.enemyNames`,
@@ -1160,6 +1174,8 @@ js/app/moduleCheck.js    why a module did not load: the file of the chain that i
 js/app/audioUnlock.js    the game sounds' audio context, made in the page's first click / key
 js/app/retry.js          loading with retries (a request the browser or the server dropped)
 js/app/infoHint.js       the hints over a view: the technical details, the controls hint
+js/app/loadSteps.js      a demo's load steps with their times (the progress area, then a panel over the view)
+js/app/fps.js            the FPS counter (Layers popover, Viewer)
 js/app/scoresOverlay.js  the game's scoreboard while Tab is held
 js/view2d/view2d.js      2D view
 js/view3d/               view3d (scene, loop, Camera / Display / Graphics popovers), graphics

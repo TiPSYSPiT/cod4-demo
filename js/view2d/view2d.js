@@ -50,11 +50,15 @@ export class View2D {
     this.stage.append(tools, this.ctrlHint, this.heatUi.panel, this.heatUi.chip);
     this.panels = [{ key: 'heat', title: 'Heatmap', icon: 'flame', custom: this.heatUi }];
     const img = M.mapEntry && M.mapEntry.image;
+    // (the load's Map image step - main.js, loadSteps.js - when the demo opens in 2D)
+    const T = replay.loadTrack && replay.loadTrack.open('image') ? replay.loadTrack : null;
     if (img && M.calibrated) {
-      loadImage(C4.maps.IMAGE_DIR + img).then(im => { this.renderer.setImage(im, M.rect); replay.invalidate(); })
-        .catch(() => { this.info.set('Background image ' + img + ' could not be loaded - neutral grid.', { warn: true }); });
+      if (T) { T.start('image'); const file = C4.maps.IMAGE_DIR + img; T.watch('image', n => n.split('?')[0].endsWith(file)); }
+      loadImage(C4.maps.IMAGE_DIR + img).then(im => { if (T) T.end('image'); this.renderer.setImage(im, M.rect); replay.invalidate(); })
+        .catch(() => { if (T) T.end('image', 'not loaded'); this.info.set('Background image ' + img + ' could not be loaded - neutral grid.', { warn: true }); });
       this.info.set('Background: ' + img + ' (' + M.rectSource + ').');
     } else {
+      if (T) T.end('image', 'none');
       this.info.set((img ? 'Background ' + img + ' not shown: no calibration for this demo' : 'No background image for ' + (d.meta.map || 'this map')) +
         ' - neutral grid (' + M.rectSource + ').', { warn: true });
     }
@@ -83,6 +87,7 @@ export class View2D {
   /* ---------- one frame ---------- */
   draw(t) {
     const R = this.renderer, M = this.M, d = M.d, RP = this.R, o = RP.opts;
+    if (!this.exporting) RP.countFrame(RP.pb.now != null ? RP.pb.now : performance.now(), RP.pb.ticks, '2d');   // (the FPS counter)
     const ep = M.epochStart(t);
     R.begin();
     R.drawBackground();

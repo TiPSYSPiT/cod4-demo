@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import '../c4/ui/killfeed.js';                     // C4.killfeed (an ES module that installs itself on C4: see the file)
 import { loadWorld, fetchMapFiles, quiet, groundPlane, resolveMap, loadTexture } from './mapLoader.js';
-import { onTextureLoaded, frameDrawn } from './textures.js';
+import { onTextureLoaded, frameDrawn, textureCounts } from './textures.js';
 import { loadDataManifest } from './data.js';
 import { Actors, EYE, stanceOf, forward } from './actors.js';
 import { Effects } from './effects.js';
@@ -125,7 +125,9 @@ export class View3D {
     // `hint` is its box (the export and the test tools check its "warn" class); the camera hint fades
     this.info = new InfoHint(this.stage);
     this.hint = this.info.box;
-    this.info.set('Loading the 3D map …', { open: true });
+    // the load's steps (main.js, loadSteps.js): this view reports its own - the loading hint on the view only without them
+    this.step = k => { const T = this.R.loadTrack; return T && T.open(k) ? T : null; };
+    this.info.set('Loading the 3D map …', { open: !this.step('world') });
     this.camHint = el('div', { class: 'cam-hint', hidden: true });
     this.stage.append(this.camHint);
 
@@ -259,7 +261,18 @@ export class View3D {
         let files = early;
         early = null; earlySeq++;
         if (!files || files.name !== name || files.key !== filesKey(gfx)) files = startFiles(name, gfx);
-        const w = await loadWorld(name, { gameLighting, files: files.map, onProgress: f => { this.info.set('Loading the 3D map ' + name + ' … ' + Math.round(f * 100) + ' %', { open: true }); } });
+        const TW = this.step('world');
+        if (TW) {
+          TW.start('world');          // (its files are watched from the load's start: main.js newTrack)
+          this.trackTextures();
+        }
+        const w = await loadWorld(name, { gameLighting, files: files.map,
+          onProgress: f => {
+            const T = this.step('world');
+            if (T) T.progress('world', f, Math.round(f * 100) + ' %');
+            this.info.set('Loading the 3D map ' + name + ' … ' + Math.round(f * 100) + ' %', { open: !T });
+          },
+          step: (k, what, note) => { const T = this.step(k); if (T) { if (what === 'start') T.start(k); else T.end(k, note); } } });
         this.world = w;
         this.applyGraphics('decals', gfx.decals);
         // (nor does the map: its meshes and props keep their world matrices - each computed once, when it is added)
@@ -405,7 +418,32 @@ export class View3D {
     this.R.invalidate();
     // (the map's shaders ready before its first frame: no frame of the map has been drawn yet - nothing above awaits)
     if (this.world) await this.prewarm();
+    else if (this.step('shaders')) this.step('shaders').end('shaders', 'none');
+    if (this.step('frame')) this.step('frame').start('frame');      // (its end: loop, the first frame drawn)
     this.warmShaders();
+  }
+
+  /** the load's Textures step: the textures requested since the map came (the world's, the props', the players' - all through
+   *  textures.js) against those whose image is in; done when every one of them is (after the map models were built: theirs
+   *  are asked for then), or after TEX_WAIT_MS */
+  trackTextures() {
+    const TEX_WAIT_MS = 60000;
+    const base = textureCounts(), t0 = performance.now();
+    const tick = () => {
+      const T = this.step('textures');
+      if (!T || this.destroyed) { clearInterval(this.texTrack); this.texTrack = 0; return; }
+      // (the ones on their way when the map came count too: their arrivals are among those counted from then)
+      const c = textureCounts(), asked = c.requested - base.arrived, got = c.arrived - base.arrived;
+      T.progress('textures', asked ? got / asked : 0, asked ? got + ' of ' + asked : '');
+      const built = !T.open('props') && !T.open('world');
+      if ((built && got >= asked) || performance.now() - t0 > TEX_WAIT_MS) {
+        T.end('textures', got >= asked ? (asked ? '' : 'none') : 'still loading');
+        clearInterval(this.texTrack); this.texTrack = 0;
+      }
+    };
+    clearInterval(this.texTrack);
+    this.texTrack = setInterval(tick, 250);
+    this.step('textures').start('textures');
   }
 
   /** the map's first frame with its shaders compiled beforehand: ~80 programs, compiled in parallel by the browser (compileAsync,
@@ -415,14 +453,17 @@ export class View3D {
    *  afterwards in the tools/bench quality check: not used.) Without the extension (Firefox): as before. */
   async prewarm() {
     const r = this.renderer;
-    if (!r.extensions.has('KHR_parallel_shader_compile')) return;
+    // (Firefox: the shaders are compiled inside the first frame - the load's First frame step holds their time)
+    if (!r.extensions.has('KHR_parallel_shader_compile')) { if (this.step('shaders')) this.step('shaders').end('shaders', 'in the first frame'); return; }
     this.warming = true;
-    this.info.set('Preparing the 3D view (shaders) …', { open: true });
+    if (this.step('shaders')) this.step('shaders').start('shaders');
+    this.info.set('Preparing the 3D view (shaders) …', { open: !this.step('shaders') });
     try {
       await r.compileAsync(this.scene, this.camera);
     } catch (err) {
       console.warn('shader warm-up:', err);
     } finally {
+      if (this.step('shaders')) this.step('shaders').end('shaders');
       this.warming = false;
       this.needsRender = true;
       if (!this.destroyed) this.updateHint();
@@ -443,6 +484,9 @@ export class View3D {
   }
 
   fallback(text) {
+    const T = this.R.loadTrack;
+    if (T) T.skip(['world', 'light', 'props', 'textures', 'shaders'], 'no 3D data');
+    this.fellBack = true;
     const g = groundPlane(this.M);
     this.scene.add(g.group);
     this.scene.background = new THREE.Color(0x0b0b0c);
@@ -608,6 +652,7 @@ export class View3D {
     if (this.sound) this.sound.setVolume(DISPLAY.volume);
     this.setPlayersMode(DISPLAY.players);
     this.setPropsMode(DISPLAY.props);
+    if (this.R.app.fps) this.R.app.fps.set(DEFAULTS.viewer.fps);   // (the Layers popover's FPS counter: main.js)
     for (const g of GRAPHICS) {
       this.gSelects[g.key].value = now[g.key];
       if (g.live) this.applyGraphics(g.key, now[g.key]);
@@ -883,6 +928,12 @@ export class View3D {
     // (the shadow fades' clock: the time since the last frame drawn - in the follow and first-person cameras since the last
     // animation frame, as when they drew every frame: a frame not drawn because nothing changed does not pile up fade time)
     const drawn = this.renderFrame(dt, this.lastShadowT == null ? 0 : (now - this.lastShadowT) / 1000);
+    this.ticks = (this.ticks || 0) + 1;
+    if (drawn) {
+      this.R.countFrame(now, this.ticks, this);      // (the FPS counter: frames drawn, not animation frames)
+      // (the load's last step: the first frame of the map - or of the ground that stands in for it)
+      if (this.world || this.fellBack) { const T = this.step('frame'); if (T) T.end('frame'); }
+    }
     if (drawn || ((this.cams.mode === 'fp' || this.cams.mode === 'follow') && this.camTargeted)) this.lastShadowT = now;
     // the sounds at the camera; the first-person camera's player hears his own (the "_plr" aliases)
     if (this.sound && this.sound.enabled) {
@@ -1078,6 +1129,7 @@ export class View3D {
   destroy() {
     this.destroyed = true;
     clearTimeout(this.warmTimer);
+    clearInterval(this.texTrack);
     this.visible = false;
     this.offFocus();
     if (this.mapMarks) this.mapMarks.dispose();

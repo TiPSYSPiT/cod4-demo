@@ -47,6 +47,9 @@
       try { this.step(now); } catch (err) { console.error('Map frame failed:', err); }
     }
     step(now) {
+      // (the animation frame's number and time: a view that draws in this frame counts it - Replay.countFrame)
+      this.ticks = (this.ticks || 0) + 1;
+      this.now = now;
       if (this.playing && this.active) {
         if (this.last != null) {
           // cap the frame step: after a paused / hidden tab the clock must not leap

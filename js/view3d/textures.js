@@ -92,10 +92,13 @@ export function holdBack(hold) {
 /** how many textures wait (tools) */
 export function heldCount() { return held.reduce((n, ref) => { const t = ref.deref(); return n + (t && heldLoads.has(t) ? 1 : 0); }, 0); }
 
-let loading = 0, made = 0;
+let loading = 0, made = 0, requested = 0;
 /** how many textures are on their way: requested, the image not yet in the texture (tools: the worker's requests are
  *  not among the page's in the browser's network log, so "no request open" no longer means "every texture is in") */
 export function loadingCount() { return loading; }
+/** the textures requested so far (not the held-back ones until they are) and how many of them have their image (or the grey
+ *  one of a failed load) - counters that only grow: the load's Textures step counts from where they stood when its map came */
+export function textureCounts() { return { requested, arrived: requested - loading }; }
 
 /* ---- the worker: a file fetched and decoded to an ImageBitmap with the texels three.js uploads from an <img> ---- */
 
@@ -490,7 +493,7 @@ export function loadTexture(url, loader = new THREE.TextureLoader()) {
     });
   };
   const attempt = n => {
-    if (!n) loading++;
+    if (!n) { loading++; requested++; }
     // (a load tried again goes first: it is one of the oldest, and the others have waited less. The request starts a
     // microtask later: the first ones are started inside loadTexture, before its caller has set the texture's flipY)
     queue[n ? 'unshift' : 'push'](() => queueMicrotask(() => (decided && usable && plain(t) ? viaWorker(n) : viaLoader(n))));
