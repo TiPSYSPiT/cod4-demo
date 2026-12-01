@@ -817,7 +817,7 @@
    "status": "ok",
    "issues": [
     "1 bones, 12 rigid vertex lists",
-    "mc/mtl_grey_oak: image reference NOT resolved",
+    "mc/mtl_grey_oak: image reference resolved",
     "mc/mtl_tree_shadow_caster: shadow caster only (no colour pass); hidden",
     "vertex colours (7025 of 11037 not white, rgb down to 165, alpha down to 255)"
    ]
@@ -2772,7 +2772,7 @@
    "textureAlpha": true,
    "status": "ok",
    "issues": [
-    "image reference NOT resolved"
+    "image reference resolved"
    ]
   },
   "mc/mtl_powerline": {
@@ -5634,17 +5634,11 @@
   "dynModels": 34,
   "imageRefs": {
    "references": 67,
-   "resolved": 62,
-   "semanticMismatch": 1,
-   "fromModels": 367,
-   "materialChains": 125,
-   "calibratedChains": 3,
-   "ownPlaced": 12,
-   "ownOverridden": 0,
-   "ownRejected": 0
+   "resolved": 67,
+   "texturesNamed": 116
   },
   "colourMapRefs": 27,
-  "colourMapRefsUnresolved": 2,
+  "colourMapRefsUnresolved": 0,
   "normalMapsUnswizzled": 0,
   "alphaTexturesWithoutExact": 0
  }

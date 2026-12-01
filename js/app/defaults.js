@@ -30,7 +30,10 @@ export const DEFAULTS = {
     viewmodel: 'on',         // 'on' / 'off'
     crosshair: 'on',         // 'on' / 'off'
     decals: 'off',           // 'on' / 'off' (World decals: the game's r_drawDecals)
-    marks: 'on'              // 'on' / 'off' (Impact marks: the game's fx_marks)
+    marks: 'on',             // 'on' / 'off' (Impact marks: the game's fx_marks)
+    antialias: 'on',         // 'on' / 'off' (Antialiasing: 4x multisampling of the 3D picture)
+    scale: '100',            // '100' / '75' / '50' (Render scale: per cent of the view's pixels in each direction)
+    promod: 'on'             // 'on' / 'off' (Promod client settings: its LOD bias and no shadow maps, for a Promod demo)
   }
 };
 

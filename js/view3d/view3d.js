@@ -10,7 +10,7 @@ import { Effects } from './effects.js';
 import { Cameras, MODES } from './cameras.js';
 import { AuditView } from './audit.js';
 import { CharacterLibrary, AnimationLibrary } from './characters.js';
-import { SUN, PROBES, setSpecular, installGameFog } from './lighting.js';
+import { SUN, PROBES, setSpecular, setSpecularLights, installGameFog } from './lighting.js';
 import { SunShadows, castShadows, STATIC_LAYER, DYNAMIC_LAYER } from './shadows.js';
 import { GRAPHICS, graphics, urlGraphics, setGraphics } from './graphics.js';
 import { DEFAULTS, DISPLAY_KEYS, CAMERA_KEY, displaySwitch, clearOptions } from '../app/defaults.js';
@@ -28,10 +28,17 @@ import { Tracers } from './tracers.js';
 import { GameHud } from './hud.js';
 import { HudFrame } from './hudFrame.js';
 import { InfoHint, fadeHint, holdHint } from '../app/infoHint.js';
+import { PanelBlur } from './panelBlur.js';
 
 const C4 = window.C4;
 const { el, icon, switchRow, selectRow } = C4.ui;
 const CAM_KEY = CAMERA_KEY;                    // the camera mode, stored only by the viewer's own choice (default: defaults.js)
+// Promod's r_lodBiasRigid / r_lodBiasSkinned on its clients (promod/client.gsc use_config), units: added to a model's distance
+// from the eye before the view's zoom (R_UpdateLodParms, r_scene.cpp:1358-1363: ramp.bias = the dvar x invFovScale;
+// R_GetAdjustedLodDist, r_state_utils.cpp:237: dist x ramp.scale + ramp.bias) - the Graphics option Promod client settings
+const PROMOD_LOD_BIAS = -1000;
+/** the Graphics option Render scale ('100' / '75' / '50' per cent) as a factor */
+const renderScale = value => { const s = Number(value) / 100; return s > 0 && s <= 1 ? s : 1; };
 /** shared colour maps of the exported data (maps3d/_textures), D3D texture coordinates - the players', weapons' and
  *  script models' textures: mipmapped (three's default) and filtered anisotropically (no shimmer at grazing angles) */
 const texCache = new Map();
@@ -100,13 +107,20 @@ export class View3D {
     this.stage = el('div', { class: 'view-stage view3d' });
     this.stage.hidden = true;
     container.append(this.stage);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: true });   // (stencil: X-Ray)
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // (antialias: the Graphics option - a property of the context, so the option makes the view anew; stencil: X-Ray)
+    this.renderer = new THREE.WebGLRenderer({ antialias: graphics().antialias !== 'off', powerPreference: 'high-performance', stencil: true });
+    // the page's pixels per CSS pixel (the HUD canvas, and the 3D picture at Render scale 100 %); the 3D picture's own:
+    // times the render scale (applyGraphics 'scale')
+    this.pagePixelRatio = Math.min(2, window.devicePixelRatio || 1);
+    this.renderScale = renderScale(graphics().scale);
+    this.renderer.setPixelRatio(this.pagePixelRatio * this.renderScale);
     ANISOTROPY = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;    // gamma-space colours, as the game
     this.stage.append(this.renderer.domElement);
     this.labels = el('div', { class: 'label-layer' });
     this.stage.append(this.labels);
+    // the blur behind the viewer's glass panels: drawn into the frame, not by the browser for every frame (panelBlur.js)
+    this.panelBlur = new PanelBlur(this.renderer, this.labels);
     // the map's details (the rail's info popover; loading and warnings shown on the view: infoHint.js);
     // `hint` is its box (the export and the test tools check its "warn" class); the camera hint fades
     this.info = new InfoHint(this.stage);
@@ -205,6 +219,9 @@ export class View3D {
     this.offFocus = replay.on(what => { if (what === 'focus') this.syncPlayerSelect(); });
     // ?matinfo=1: the material and textures of the surface under the pointer (matinfo.js)
     if (new URLSearchParams(location.search).get('matinfo')) this.matInfo = new MatInfo(this, this.renderer.domElement, () => [this.scene]);
+    // (the view's own hints have a blurred backdrop too: panelBlur.js)
+    this.panelBlur.hints = [this.info.box, this.playerNotice, this.soundHint].filter(Boolean);
+    this.panelBlur.warm();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.stage);
     this.loop = this.loop.bind(this);
@@ -223,6 +240,21 @@ export class View3D {
         const gfx = graphics();
         // lighting 'scene': players and props lit by the scene lights instead of the game's light grid
         const gameLighting = gfx.lighting !== 'scene';
+        // Promod's client settings (graphics: Promod client settings), for a demo of a Promod server: the LOD bias of every
+        // model (props and dynamic entities: props.js; players and their weapons: actors.js; weapons on the ground:
+        // worldWeapons.js) and no shadow maps - with sm_enable 0 the game chooses no shadowed light (r_scene.cpp:1578:
+        // R_ChooseShadowedLights only if R_GetAllowShadowMaps), draws neither the sun's maps (1581, 1615) nor the lamps'
+        // (1652-1661: only for SHADOW_MAP), and no shadow cookies either (R_DynamicShadowType, 1769: sc_enable is off):
+        // what lights the picture then is the baked light - the lightmaps' and the light grid's sun visibility.
+        // The other picture settings of that list (client.gsc:99-122), each as the game applies it: r_specularColorScale 0 -
+        // the sun's and the lamps' highlights are gone, the reflection probes stay (lighting.js setSpecularLights; seen
+        // with Specular Lighting on); r_fog 0 - no fog, should the server send one (below); fx_drawClouds 0 and
+        // r_dlightLimit 0 - the effects' particle clouds are not drawn and their lights light nothing (fx.js noClouds,
+        // noLights). Nothing to do for r_zfeather 0 (no soft particles here), ragdoll_enable 0 and dynent_active 0 (no
+        // ragdolls, no physics here), r_desaturation 0 / r_filmtweakinvert 0 (no vision sets here)
+        this.promodClient = gfx.promod === 'on' && isPromod(M);
+        setSpecularLights(!this.promodClient);
+        this.actors.lodBias = this.promodClient ? PROMOD_LOD_BIAS : 0;
         // the map's files, its sounds and effects: asked for together - or on their way already (prefetch3d)
         let files = early;
         early = null; earlySeq++;
@@ -246,7 +278,7 @@ export class View3D {
         const gfog = this.M.d.meta.fog;
         if (gameLighting) {
           installGameFog();
-          this.scene.fog = gfog ? new THREE.Fog(new THREE.Color(...gfog.color), gfog.start, -gfog.density) : null;
+          this.scene.fog = gfog && !this.promodClient ? new THREE.Fog(new THREE.Color(...gfog.color), gfog.start, -gfog.density) : null;   // (r_fog 0 on a Promod client)
         } else this.scene.fog = new THREE.Fog(0x8ea2b4, span * 0.9, span * 3);
         if (w.info.sun && w.info.sun.angles) {
           const [p, y] = w.info.sun.angles.map(a => a * Math.PI / 180);
@@ -270,6 +302,7 @@ export class View3D {
         // the dropped weapons and the grenades in flight (worldWeapons.js)
         this.worldWeapons = new WorldWeapons(this.M, this.characters, w.lightGrid, () => this.actors.weaponTable, () => { this.needsRender = true; });
         this.worldWeapons.enabled = this.itemsOn !== false;
+        this.worldWeapons.lodBias = this.promodClient ? PROMOD_LOD_BIAS : 0;
         this.scene.add(this.worldWeapons.group);
         // ?audit=1: the assets coloured by the audit's status (audit.js, tools/audit/asset_audit.py)
         if (new URLSearchParams(location.search).get('audit')) {
@@ -284,7 +317,7 @@ export class View3D {
           });
         }
         this.propsRow.hidden = !w.props;
-        if (w.props) { this.propsSel.value = this.loadPropsMode(w.props); }
+        if (w.props) { w.props.lodBias = this.promodClient ? PROMOD_LOD_BIAS : 0; w.props.lodEye = null; this.propsSel.value = this.loadPropsMode(w.props); }
         this.mapName = name;
         this.actors.setLightGrid(w.lightGrid);
         // the effects (fx.js): the map's ambient effects (smoke, fire, dust from the createfx placements)
@@ -314,6 +347,7 @@ export class View3D {
             isPromod(this.M) ? this.characters.viewModels() : null]).then(([fx, vmt]) => {
             if (!fx || this.world !== w) return;
             fx.marksShown = graphics().marks !== 'off';
+            fx.noClouds = fx.noLights = this.promodClient;     // (fx_drawClouds 0, r_dlightLimit 0)
             if (vmt && vmt.promod) fx.setWeaponOverrides(vmt.promod.weapons);
             fx.setModels(this.characters, () => { this.needsRender = true; });   // a debris model loaded
             fx.setDemo(this.M);
@@ -340,7 +374,7 @@ export class View3D {
         this.actors.setProbes(w.probes);
         if (gameLighting) this.viewmodel.setLighting(w.lightGrid, w.probes);
         // the game's sun shadow map (shadows.js): world, props and players cast (graphics: sun shadows)
-        if (w.lightGrid && gfx.shadows !== 'off') {
+        if (w.lightGrid && gfx.shadows !== 'off' && !this.promodClient) {
           this.shadows = this.shadows || new SunShadows(this.renderer);
           this.shadows.depthMats.beforeStatic = () => { if (this.world && this.world.props) this.world.props.uncull(); };
           // (every moving caster is below one of these: shadows.js)
@@ -496,7 +530,7 @@ export class View3D {
         this.soundRows, el('div', { class: 'grp' }, resetBtn())) },
       { key: 'graphics', title: 'Graphics', hint: 'reloads the 3D map', icon: 'sun', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' }, ...gRows),
-        el('p', { class: 'pop-note' }, 'Lower settings help on slow graphics cards. A change reloads the 3D map (the POV weapon, crosshair, specular lighting, world decals and impact marks switch at once); time, selection and the other options stay.'),
+        el('p', { class: 'pop-note' }, 'Lower settings help on slow graphics cards. A change reloads the 3D map (the POV weapon, crosshair, specular lighting, world decals, impact marks and the render scale switch at once); time, selection and the other options stay.'),
         el('div', { class: 'grp' }, resetBtn())) }
     ];
   }
@@ -542,6 +576,15 @@ export class View3D {
     }
     if (key === 'marks' && this.fx) this.fx.marksShown = value !== 'off';     // fx_marks (fx.js drawMarks)
     if (key === 'specular') setSpecular(value === 'on');       // r_specular (lighting.js: a uniform; the specular maps load when on)
+    if (key === 'scale') {
+      // the 3D picture's pixels per CSS pixel; the canvas keeps its place and size on the page, the browser stretches the
+      // picture (the video export sets its own size and puts this one back: exportVideo3d.js)
+      const s = renderScale(value);
+      if (s !== this.renderScale) {
+        this.renderScale = s;
+        if (!this.exporting) { this.renderer.setPixelRatio(this.pagePixelRatio * s); this.resize(); }
+      }
+    }
     this.needsRender = true;
   }
   /** every Display, Sound and Graphics option back to app/defaults.js: the saved choices forgotten, the live ones applied at
@@ -718,14 +761,14 @@ export class View3D {
     this.visible = true; this.stage.hidden = false; this.resize(); this.needsRender = true; this.last = null; requestAnimationFrame(this.loop);
     if (this.sound && this.soundWanted && this.sound.ctx) this.sound.enable(true);
   }
-  hide() { this.visible = false; this.stage.hidden = true; if (this.sound && this.sound.enabled) this.sound.enable(false); }
+  hide() { this.visible = false; this.stage.hidden = true; this.panelBlur.release(); if (this.sound && this.sound.enabled) this.sound.enable(false); }
   resize() {
     if (this.exporting) return;                    // the video export renders at its own size
     const r = this.stage.getBoundingClientRect();
     if (!r.width || !r.height) return;
     this.w = r.width; this.h = r.height;
     this.renderer.setSize(r.width, r.height, false);
-    const dpr = this.renderer.getPixelRatio();
+    const dpr = this.pagePixelRatio;               // (the HUD at the page's resolution, whatever the 3D picture's render scale)
     this.hudCanvas.width = Math.round(r.width * dpr); this.hudCanvas.height = Math.round(r.height * dpr);
     this.hudFrame.reset();                         // (setting the size emptied the canvas)
     this.camera.aspect = r.width / r.height;
@@ -835,6 +878,8 @@ export class View3D {
     const dt = this.last == null ? 0 : Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.xrayMode === 'names' && this.xray.poll()) this.needsRender = true;     // (a name badge changed)
+    // (a panel over the view moved, came, went or faded: the frame holds the blur behind it - panelBlur.js)
+    if (!this.needsRender && this.panelBlur.moved()) this.needsRender = true;
     // (the shadow fades' clock: the time since the last frame drawn - in the follow and first-person cameras since the last
     // animation frame, as when they drew every frame: a frame not drawn because nothing changed does not pile up fade time)
     const drawn = this.renderFrame(dt, this.lastShadowT == null ? 0 : (now - this.lastShadowT) / 1000);
@@ -900,6 +945,8 @@ export class View3D {
     // the game's LODs by the eye's distance: the props' (props.js updateLods) and the player models' (characters.js)
     if (this.world && this.world.props) this.world.props.updateLods(this.camera);
     this.actors.updateLods(this.camera);
+    // (a dropped weapon: up to its model's last LOD distance - worldWeapons.js)
+    if (this.worldWeapons) this.worldWeapons.updateLods(this.camera);
     if (this.shadows) {
       this.camera.updateMatrixWorld();
       // the scene graph's matrices once for all shadow passes (three.js updates the whole graph in each render() - the near, far
@@ -929,6 +976,8 @@ export class View3D {
     // the first-person weapon over everything (its own pass, depth cleared: never in a wall), then the
     // crosshair or the scope
     this.viewmodel.render(this.renderer, this.camera);
+    // the blur behind the viewer's panels, into the finished frame (panelBlur.js; the video export's frames are the view's alone)
+    this.panelBlur.render(!this.exporting);
     frameDrawn();                                 // (textures.js: what this frame did not upload is out of sight)
     // the game's HUD (first person): noted, and drawn on the canvas when it differs from the picture there (hudFrame.js)
     this.drawHud(this.hudFrame.begin(), this.hudCanvas.width, this.hudCanvas.height, hudClient);
@@ -1050,6 +1099,7 @@ export class View3D {
     this.offTextures();
     clearTimeout(this.texTimer);
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    this.panelBlur.dispose();
     this.resizeObserver.disconnect();
     // the shared texture cache keeps its images for the next demo, but each texture's GPU copy of this renderer is
     // released: three.js keeps it per texture source, and through it this renderer's context - and this view with its

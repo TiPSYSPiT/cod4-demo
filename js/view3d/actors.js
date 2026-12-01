@@ -545,7 +545,7 @@ export class Actors {
     return out;
   }
 
-  /** CODTV hits of one shooter, sorted by time (codtvDamage from the demo) */
+  /** the demo's CODTV hits (codtvDamage: every shooter), sorted by time */
   damageHits() {
     if (this._dmgHits) return this._dmgHits;
     this._dmgHits = ((this.M.d && this.M.d.codtvDamage) || []).slice().sort((a, b) => a.t - b.t);
@@ -688,10 +688,12 @@ export class Actors {
 
   /** the player models' LODs for the view's camera (characters.js setLod): the distance from the eye to the player's
    *  middle, scaled by the view's zoom as the game's LOD distance (tan(fov_y / 2) against the default 65 degree view's) -
-   *  also the corpses */
+   *  also the corpses. this.lodBias (units, 0): the game's r_lodBiasSkinned / r_lodBiasRigid, added to the distance before
+   *  the zoom (R_UpdateLodParms: the ramp's scale and bias are both multiplied by it) - the body's, the head's and the held
+   *  weapon's LOD distance alike; Promod's clients have -1000 (view3d.js: the Graphics option Promod client settings) */
   updateLods(camera) {
-    const e = camera.position, k = Math.tan(camera.fov * Math.PI / 360) / Math.tan(25.53 * Math.PI / 180);
-    const one = ch => { if (!ch || !ch.group.visible) return; const p = ch.group.position; ch.setLod(Math.hypot(p.x - e.x, p.y - e.y, p.z + 36 - e.z) * k); };
+    const e = camera.position, k = Math.tan(camera.fov * Math.PI / 360) / Math.tan(25.53 * Math.PI / 180), bias = this.lodBias || 0;
+    const one = ch => { if (!ch || !ch.group.visible) return; const p = ch.group.position; ch.setLod((Math.hypot(p.x - e.x, p.y - e.y, p.z + 36 - e.z) + bias) * k); };
     for (const it of this.items.values()) one(it.char);
     for (const h of this.corpses.values()) one(h.char);
   }

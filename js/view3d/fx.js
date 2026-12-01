@@ -703,6 +703,11 @@ export class FxSystem {
     this.lasting = [];                              // ... those that never end (looping)
     this.shots = null;
     this.lights = [];
+    // two of the game's client settings a Promod server forces on its players (promod/client.gsc use_config; view3d.js
+    // sets them for a Promod demo with the Graphics option Promod client settings): fx_drawClouds 0 - a particle cloud
+    // element lives but is not drawn (EffectsCore/fx_draw.cpp FX_DrawElem_Cloud) - and r_dlightLimit 0 - the effects'
+    // lights light nothing (gfx_d3d/r_light.cpp: the limit of the lights drawn)
+    this.noClouds = false; this.noLights = false;
     this.sunColor = lights && lights[sunIndex] ? lights[sunIndex].color : [1, 1, 1];
     this.lightCache = new Map();
     this.durations = new Map();
@@ -1266,7 +1271,7 @@ void main() {
     for (const l of L) l.score = (l.color[0] * 0.3 + l.color[1] * 0.59 + l.color[2] * 0.11) * l.radius /
       (1 + Math.hypot(l.pos[0] - this.cam.x, l.pos[1] - this.cam.y, l.pos[2] - this.cam.z));
     L.sort((a, b) => b.score - a.score);
-    const n = Math.min(DL_MAX, L.length);
+    const n = this.noLights ? 0 : Math.min(DL_MAX, L.length);         // (r_dlightLimit 0: none of them is drawn)
     for (let i = 0; i < n; i++) {
       DLIGHTS.pos.value[i].set(L[i].pos[0], L[i].pos[1], L[i].pos[2], 1 / L[i].radius);
       DLIGHTS.color.value[i].set(L[i].color[0], L[i].color[1], L[i].color[2]);
@@ -1703,6 +1708,7 @@ void main() {
       }
     }
     if (elapsed >= life || (!e.visualCount && e.type !== T.OMNI)) return;
+    if (e.type === T.CLOUD && this.noClouds) return;                  // fx_drawClouds 0: FX_DrawElem_Cloud draws nothing
     let batch = null, model = null;
     if (e.type === T.MODEL) {
       const vis = e.visualCount > 1 ? e.visuals[(e.visualCount * RAND16[seed + K.VISUAL]) >>> 16] : e.visuals[0];

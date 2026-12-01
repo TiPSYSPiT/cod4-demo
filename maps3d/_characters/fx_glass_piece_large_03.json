@@ -1,0 +1,101 @@
+{
+ "format": "cod4-demo-character/1",
+ "name": "fx_glass_piece_large_03",
+ "kind": "fx",
+ "faction": null,
+ "file": "fx_glass_piece_large_03.bin",
+ "sections": {
+  "position": {
+   "offset": 0,
+   "length": 864
+  },
+  "normal": {
+   "offset": 864,
+   "length": 288
+  },
+  "uv": {
+   "offset": 1152,
+   "length": 576
+  },
+  "skinIndex": {
+   "offset": 1728,
+   "length": 288
+  },
+  "skinWeight": {
+   "offset": 2016,
+   "length": 288
+  },
+  "index": {
+   "offset": 2304,
+   "length": 264
+  },
+  "color": {
+   "offset": 2568,
+   "length": 288
+  }
+ },
+ "vertexCount": 72,
+ "triangleCount": 44,
+ "bones": [
+  {
+   "name": "pcylinder49",
+   "parent": -1,
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "quat": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "surfaces": [
+  {
+   "indexStart": 0,
+   "indexCount": 132,
+   "material": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": ",mc/com_glass_shattered_outside",
+   "texture": "_textures/glass_shattered_col.webp",
+   "textureAlpha": true,
+   "color": "#687575",
+   "alphaTest": "gt0",
+   "blend": "one/invsrcalpha",
+   "doubleSided": false,
+   "depthWrite": true,
+   "normalMap": "_textures/glass_shattered_nml.normal.webp",
+   "specularMap": "_textures/glass_shattered_spc-rgb_glas_36dd5f9b.specular.webp",
+   "envMapParms": [
+    2.0,
+    12.0,
+    10.0,
+    0.625
+   ],
+   "colorTint": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ ],
+ "bounds": {
+  "mins": [
+   -2.38,
+   -2.38,
+   -0.1
+  ],
+  "maxs": [
+   2.75,
+   2.38,
+   0.1
+  ]
+ }
+}

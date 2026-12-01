@@ -4,7 +4,18 @@
  * angular trajectory - G_FireGrenade's spin, slowed at each bounce). Models: maps3d/_characters (the world weapon
  * models of weapons.json, the projectile models of viewmodels.json), lit by the light grid like the players.
  * Positions: the trajectory of the state valid at t (BG_EvaluateTrajectory); a lying weapon the server moves by
- * physics comes as one state per snapshot - drawn between them. */
+ * physics comes as one state per snapshot - drawn between them.
+ *
+ * A dropped weapon is drawn up to its model's last LOD distance and not beyond, as the game draws it (updateLods): CG_Item
+ * (cgame_mp/cg_ents_mp.cpp:1508) hands the weapon's world model to the scene as a DObj at the entity's pose
+ * (R_AddDObjToScene); the scene picks the LOD of each of a DObj's models from the distance of the eye to that pose's
+ * origin (R_UpdateSceneEntBounds, gfx_d3d/r_model_pose.cpp:116: DObjGetSurfaceData(obj, placement.base.origin,
+ * placement.scale, lods); xanim/dobj_utils.cpp:114-124: baseDist = R_GetBaseLodDist(origin) / scale, per model
+ * R_GetAdjustedLodDist(baseDist, the model's ramp), DObjGetLodForDist) and XModelGetLodForDist (xanim/xmodel_utils.cpp:94)
+ * returns the first LOD whose distance is 0 or beyond that - -1 when there is none, and the model has no surfaces to draw
+ * or to cast a shadow with. Only LOD 0 of a weapon model is exported (tools/export/characters_export.py), so it is the one
+ * drawn up to there - as for the weapon in a player's hands (characters.js held). The grenades in flight are drawn at any
+ * distance: the export has no LOD distances for the projectile models. */
 import * as THREE from 'three';
 import { objectLighting, setObjectLighting, gridLit } from './lighting.js';
 import { SHADOW_LAYER } from './shadows.js';
@@ -14,6 +25,10 @@ import { weaponModelName, isPromod } from './actors.js';
 const EF_NODRAW = 0x20;
 const GRAVITY = 800;                     // g_gravity (the grenades' TR_GRAVITY)
 const HOLD_MS = 120;                     // a record stays drawn this long past its last snapshot
+// the LOD distance of a scene entity is the eye's distance times the view's zoom: tan(fov_y / 2) x this (R_UpdateLodParms,
+// gfx_d3d/r_scene.cpp:1357: invFovScale = refdef->tanHalfFovY * 2.118673086166382; ramp.scale = r_lodScale* x invFovScale,
+// ramp.bias = r_lodBias* x invFovScale; R_GetAdjustedLodDist, r_state_utils.cpp:237: dist x ramp.scale + ramp.bias)
+const LOD_ZOOM = 2.118673086166382;
 
 /** AnglesToAxis (pitch, yaw, roll degrees) at origin -> matrix */
 function placement(a, o, out) {
@@ -49,6 +64,8 @@ export class WorldWeapons {
     this.used = new Map();
     this.tmpM = new THREE.Matrix4();
     this.enabled = true;
+    this.lodBias = 0;                      // (units: the game's r_lodBiasRigid / r_lodBiasSkinned, 0 - updateLods)
+    this.drawn = 0;                        // (the placed models inside their last LOD distance at the last updateLods)
   }
 
   /** the drawn weapons at t */
@@ -78,7 +95,7 @@ export class WorldWeapons {
           const f = (t - s[0]) / (n[0] - s[0]);
           for (let k = 0; k < 3; k++) { pos[k] += (n[4 + k] - s[4 + k]) * f; let d = n[10 + k] - s[10 + k]; d -= Math.round(d / 360) * 360; ang[k] += d * f; }
         }
-        this.place(name, pos, ang);
+        this.place(name, pos, ang, (table.lodDist && table.lodDist[name]) || 0);
       }
     }
     // the grenades in flight
@@ -105,7 +122,8 @@ export class WorldWeapons {
     }
   }
 
-  place(name, pos, ang) {
+  /** a model drawn at pos / ang; far: its last LOD's distance (units; 0: none known - drawn at any distance) */
+  place(name, pos, ang, far = 0) {
     const model = this.library.loaded(name);
     if (!model) { this.load(name); return; }
     let list = this.pool.get(name);
@@ -117,6 +135,7 @@ export class WorldWeapons {
     e.mesh.matrix.copy(placement(ang, pos, this.tmpM));
     e.mesh.matrixWorldNeedsUpdate = true;
     e.mesh.visible = true;
+    e.far = far; e.x = pos[0]; e.y = pos[1]; e.z = pos[2];
     this.count++;
     const at = e.at;
     if (this.lightGrid && (!at || Math.abs(at[0] - pos[0]) + Math.abs(at[1] - pos[1]) + Math.abs(at[2] - pos[2]) > 8)) {
@@ -124,6 +143,26 @@ export class WorldWeapons {
       if (this.lightGrid.sample(pos[0], pos[1], pos[2] + 8, s)) setObjectLighting(e.lg, s);
       e.at = pos.slice();
     }
+  }
+
+  /** before a frame is drawn: of the models placed by update, those inside their last LOD's distance from the camera are
+   *  shown, the others not (no surface in the frame or in a shadow map) - XModelGetLodForDist: the LOD is drawn while its
+   *  distance is beyond (the eye's distance to the entity's origin + this.lodBias) x tan(fov_y / 2) x LOD_ZOOM, without
+   *  hysteresis; this.lodBias 0 as r_lodBiasRigid / r_lodBiasSkinned of the stock game (the weapon models' ramp scale is
+   *  1 either way: r_lodScaleRigid / r_lodScaleSkinned). camera: the frame's */
+  updateLods(camera) {
+    const c = camera.position, k = Math.tan(camera.fov * Math.PI / 360) * LOD_ZOOM, bias = this.lodBias || 0;
+    let n = 0;
+    for (const [name, used] of this.used) {
+      const list = this.pool.get(name);
+      for (let i = 0; i < used; i++) {
+        const e = list[i];
+        const on = !(e.far > 0) || (Math.hypot(e.x - c.x, e.y - c.y, e.z - c.z) + bias) * k < e.far;
+        if (e.mesh.visible !== on) e.mesh.visible = on;
+        if (on) n++;
+      }
+    }
+    this.drawn = n;
   }
 
   load(name) {
@@ -142,7 +181,7 @@ export class WorldWeapons {
     mesh.visible = false;
     mesh.layers.enable(SHADOW_LAYER);
     this.group.add(mesh);
-    return { mesh, lg, at: null };
+    return { mesh, lg, at: null, far: 0, x: 0, y: 0, z: 0 };
   }
 
   dispose() {

@@ -121,8 +121,10 @@ corkboards the scripts spawn) in the state the demo records - an exploding car j
 swapped for its burnt-out model, and stands intact again after the next round start; the cars
 stop bullets and debris with their own collision surfaces where they stand at that moment - and the
 bomb sites A / B. The **Props** selector (Display popover) switches between *Models* (the game's detail level by
-distance: LOD 0 up to its switch distance, then the coarse LOD, none beyond the model's cull distance -
-`XModelGetLodForDist`, scaled by the view's zoom), *Models (low detail)*
+distance, picked as the game picks a static model's: the eye's distance to the placement's origin times the view's
+zoom (`tanHalfFovY x 2.118673`), LOD 0 below its switch distance, then the coarse LOD, none from the placement's cull
+distance on - the model's last LOD distance times the placement's scale; `R_AddAllStaticModelSurfacesCamera`,
+`XModelGetLodForDist`; no hysteresis, as in the game), *Models (low detail)*
 (each model's lowest LOD), see-through *Boxes* of the model bounds (foliage green) and *Off*. With the props come
 the map's **dynamic entities** - bottles, cans, cinder blocks, crates, tyres, fruit: 12,745 on 25 of the 26 maps -
 where the map places them. The game's client pushes them around with physics when they are shot; a demo does not
@@ -145,6 +147,15 @@ of the player seen in first person (`cg_firstPersonTracerChance`), decided per b
 same ones. The weapons lying on the ground (the demo's `ET_ITEM` entities: dropped and left weapons, the weapon's
 world model where the server has it) and the grenades in flight (the weapon file's `projectileModel`, turning by
 the spin the server gives it, slowed at each bounce) are drawn with their models (`js/view3d/worldWeapons.js`).
+A weapon on the ground is drawn up to its model's last LOD distance and not beyond, as in the game: the scene picks
+the LOD of an entity's model from the eye's distance to the entity's origin times the view's zoom (`CG_Item` →
+`R_AddDObjToScene`; `DObjGetSurfaceData`, `R_UpdateLodParms`: `tanHalfFovY x 2.118673`), and `XModelGetLodForDist`
+returns -1 beyond the last LOD. With `weapons.json`'s `lodDist` (1,500 units for most weapons) that is 944 units from
+the eye in first person (Promod's field of view: 80 x 1.125) and 1,226 units in the other cameras (60 degrees); the
+pistols (1,200) go at 755 / 981, the M60 (1,800) at 1,133 / 1,472. A demo from a Promod server is shown with Promod's
+LOD bias by default (*Promod client settings*, below), which adds 1,000 units to each of these: 1,944 / 2,226. Only LOD 0 of a weapon is exported, so it is the one
+drawn up to there; the grenades in flight are drawn at any distance (no LOD distances exported for the projectile
+models). `tools/audit/browser` suite `droppedweapon` checks it on a demo's frames and with a camera around the cut-off.
 Cameras (`C` cycles):
 
 **Sound** (Display popover: *Game sounds* and the volume - on at 30 % until changed, remembered;
@@ -229,9 +240,9 @@ edge with an arrow when out of view. The game's messages stand lower left (obitu
 feed gives way to them in first person), "You killed" / "Killed by" under the centre. The video export draws the HUD into its frames.
 
 **Promod demos** (`mod` / `fs_game` / `promodVersion` name Promod): the numbers and effects of Promod's weapon files
-(`promod_x-master/weapons/mp`, exported into `viewmodels.json` as the differences) - no crosshair colours, no muzzle
+(`cod4-promod_x/weapons/mp`, exported into `viewmodels.json` as the differences) - no crosshair colours, no muzzle
 flashes, no ADS sway, the snipers' smaller hip spread, Promod's damage; the 49 effects Promod's fast file replaces by
-empty ones (`promod_x-master/fx`: the bullet impacts of the small calibres, the impacts on wood, metal and cloth, the mud
+empty ones (`cod4-promod_x/fx`: the bullet impacts of the small calibres, the impacts on wood, metal and cloth, the mud
 decals, the car glass - `_fx/common.json` → `promod.emptyFx`) draw nothing; Promod's own sounds (`promod_planted`,
 `promod_defused`, `promod_destroyed`, its bomb plant / defuse sound - `_sound/aliases.json` → `promod`) play instead of
 the stock ones; stock demos use the stock files.
@@ -311,9 +322,43 @@ above. *Models* draws each player's real character:
   *World decals* and *Impact marks* switch at once, without a reload. The specular maps (two fifths of a map's texture
   download, a sixth of its texture memory) are downloaded when Specular Lighting is switched on, not before
   (`js/view3d/textures.js`).
-  The defaults: Game lighting, sun shadows on, specular lighting off, effects Demo only, POV weapon and crosshair on
+  *Antialiasing* (on: the 3D picture is multisampled, as before; off: hard edges) and *Render scale* (100 %, 75 %, 50 %:
+  the 3D picture's resolution in each direction, stretched to the view by the browser) are for slow graphics cards.
+  A WebGL context is multisampled or not for its whole life, so Antialiasing makes the 3D view anew like *Lighting*
+  does (about a second; time, selection and playback stay); the render scale switches at once. The HUD, the labels and
+  the panels keep the page's resolution at any scale; the crosshair and the scope are part of the 3D picture and get
+  softer with it. What they buy on the measured card at 1600 x 767, first person, frames as fast as they come: in
+  Firefox, where the card sets the frame time, antialiasing off 12 to 15 % of a frame (mp_citystreets 9.0 → 7.9 ms),
+  75 % 8 to 15 % (mp_strike 10.0 → 8.5 ms), 50 % 12 to 23 % (mp_citystreets 10.0 → 8.4 ms) - below about 8.4 ms the
+  script sets the frame time there, so 50 % buys little over 75 %; in Chrome, where the script sets it, the frame time
+  stays within the noise and the card's time per frame falls by 10 to 17 % (antialiasing off), 9 to 22 % (75 %) and 20
+  to 31 % (50 %).
+  *Promod client settings* (on by default; it makes the 3D view anew) shows a demo from a Promod server with two of the
+  settings Promod forces on its players (`promod/client.gsc` `use_config`; its HUD asks for them until they are set):
+  `r_lodBiasRigid` and `r_lodBiasSkinned` -1000 - every model keeps each of its LODs 1,000 units longer and is drawn
+  1,000 units further: props, dynamic entities, players, the weapons in their hands and on the ground (the bias is added
+  to the distance before the view's zoom, `R_UpdateLodParms` / `R_GetAdjustedLodDist`; a weapon on the ground then goes at
+  1,944 units in first person instead of 944) - and `sm_enable 0`: no shadow maps, neither the sun's nor the lamps'
+  (`R_ChooseShadowedLights` is not called, the sun's and the lamps' shadow surfaces are only added for the shadow map
+  type, and `R_DynamicShadowType` gives no other type: the shadow cookies are off by default) - the light is then the
+  baked one alone, the lightmaps and the light grid with their sun visibility, as with *Sun shadows* off (so *Sun
+  shadows* shows nothing for such a demo until this option is off). With it come the other picture settings of that
+  list, each as the game applies it: `r_dlightLimit 0` - the lights of explosions and other effects light nothing (the
+  limit of the dynamic lights drawn, `r_light.cpp`); `fx_drawClouds 0` - an effect's particle clouds are not drawn
+  (`FX_DrawElem_Cloud`: snow and rain, dust in the air, the spray of breaking glass and of a fatal hit; the demos record
+  the server setting it again in every round); `r_fog 0` - no fog, should the server send one; `r_specularColorScale 0` - with
+  *Specular Lighting* on, the reflections stay and the highlights of the sun and the lamps are gone (the lights'
+  specular colour is scaled by it, `R_SetSunConstants`). Promod's `r_zfeather 0`, `ragdoll_enable 0`, `dynent_active 0`
+  and `r_desaturation 0` have nothing to switch here: the viewer has no soft particles, no ragdolls, no physics on the
+  dynamic entities and no vision sets. It does nothing for a demo from another server.
+  It is on by default because that is the picture the players of a Promod match had; off gives the stock game's. With it a frame draws more and finer models (mp_strike / mp_crossfire /
+  mp_citystreets, first person: 3 % / 0 % / 15 % more triangles) but no shadow passes: the frame took 4 to 8 % less
+  time in Chrome and 4 to 5 % less in Firefox.
+  The defaults: Game lighting, sun shadows on, specular lighting off, effects Demo only, POV weapon and crosshair on,
+  antialiasing on, render scale 100 %, Promod client settings on
   (`js/app/defaults.js`, with those of the Display popover; *Reset to defaults* in both popovers goes back to them).
-  The same in the URL, which wins for that page: `?lighting=scene`, `?shadows=off`, `?fx=all` (`ambient`, `demo`, `off`);
+  The same in the URL, which wins for that page: `?lighting=scene`, `?shadows=off`, `?fx=all` (`ambient`, `demo`, `off`),
+  `?antialias=off`, `?scale=75` (`50`), `?promod=off`;
   `?maps=off` drops the normal / specular maps. `?shadows=off` drops the
   shadow maps (the sun's near and far partition, and the lamps' maps: the 4 lamps the game would
   pick, faded in and out like the game). The light grid is read as the game reads it: its full 56-colour block per grid
@@ -384,6 +429,28 @@ things follow from that (`js/view3d/props.js`, `hudFrame.js`):
 
 Measured (Firefox in a window, frames as fast as they come, mp_strike): first person 83 → 95 fps (frame 11.2 → 9.8 ms),
 follow camera 87 → 100 fps; Chrome: 568,000 → 394,000 triangles per frame, the card's time 8.8 → 8.3 ms.
+
+The blur behind the glass panels was the largest single cost left there. Measured again (2026-11-30, 1600 x 767, the same
+card): without any `backdrop-filter` a Firefox frame took 18 to 30 % less time (mp_strike first person 11.9 → 8.3 ms,
+mp_crossfire 13.4 → 9.6 ms, mp_citystreets 11.4 → 9.5 ms). So in Firefox the frame draws that blur itself
+(`js/view3d/panelBlur.js`): after its last pass the picture under each panel is copied, shrunk, blurred with the same
+Gaussian (the 18 CSS px of `--blur`, mirrored at the panel's edge as the browsers do), saturated with the filter's own
+matrix and drawn back into the canvas inside the panel's rounded box; the panel has no `backdrop-filter` while a frame of
+the view is behind it (the class `glb`), and the labels' layer is cut out under the panels. That goes for the score, the
+rail, the drawer, the playback bar, the two buttons, the warnings and the view's hints. The popovers and the statistics
+popup open over the HUD and over other panels: they keep the browser's filter, and while one of them is open every panel
+is the style sheet's again (beside a filter of the browser's, Firefox antialiases the text of the other panels
+differently - the page has to look as it did; any one backdrop filter costs about 1 ms of a frame there). The look is the
+same: page pictures of one paused frame with the browser's filter and with the frame's differ under the score, the rail,
+the drawer and the bar by at most 0.3 of 255 levels on average and 7 in a pixel of the backdrop (the 36 px fullscreen
+button: 2 on average, 11 in a pixel), in both browsers (Firefox: the window's own pixels - its WebDriver screenshot draws
+no backdrop filter at all). The frame's blur costs 0.2 to 0.8 ms of a frame and saves 1.9 to 2.6 ms: first person 11.9 → 9.2 ms on
+mp_strike, 12.9 → 10.4 ms on mp_crossfire, 11.0 → 8.5 ms on mp_citystreets (follow camera 12.3 → 9.7, 12.6 → 10.7,
+12.6 → 10.2 ms); the panels' box shadows, 3 to 7 % of a frame beside the browser's filter, cost nothing measurable without
+it. Chrome keeps the browser's filter: there it costs nothing measurable (a frame without any `backdrop-filter` took
+between 1 % less and 9 % more time: the run-to-run noise), and the frame's blur is the dearer one - it has to read the
+canvas' multisampled buffer, which Chrome's compositor has resolved anyway: with it a frame took 0 to 13 % longer.
+`?panelblur=css` / `?panelblur=frame` in the page's address chooses one in any browser, to compare them.
 
 Maps without exported data fall back to the compass image as a ground plane, and the view
 says so.
@@ -583,19 +650,21 @@ py tools/export/vendor_cod4ff.py check  [--source DIR]   the copy against its re
 
 `--source` is the cod4-ff project folder (default: the folder `cod4-ff` beside this project's). The record holds the
 parser's version and the SHA-256 of every module, no date and no path; `check` ends with exit code 1 when a module of the
-copy was edited or when cod4-ff has moved on. The whole package is copied (38 modules), also the five that only
+copy was edited or when cod4-ff has moved on. The whole package is copied (37 modules), also the five that only
 cod4-ff's own command line uses. The exporters open a fast file through `tools/export/parser_hooks.py`
-(`open_fastfile`); the parser imports nothing of this project. Since cod4-ff 0.3.0 the parser reads every asset
-type itself - effects, animations, weapons with what they hold, the map - so that module no longer lends it this
-project's effect and model readers (the "hooks"), and `fx_export.py` and `xanim.py` decode what the parser's
-readers read (`cod4ff/fx.py`, `cod4ff/xanim.py`). With all its readers the parser reads the whole asset list of a
-fast file in sequence and resolves every reference exactly; the exporters use that complete pass since 25 November
-2026. It gave the shipped data a little more to draw than this project's own layout of the effects had found
-(materials and child effects of some effects, two thunder sounds, the maps' own impact effect tables: 15 files
-changed, 8 sound files added; `docs/findings.md` lists it). The step before it (24 November, the pass of cod4-ff
-0.2.0) had resolved the image names of 28 more materials in 15 map zones; the exporters had found the same textures
-by name or from another map, so that step changed only how those textures are reported as found (11 values in the
-props.json of 7 maps, 134 in the audit.json of 15 maps; no texture or model). The
+(`open_file`: once per run, the result is shared by every step that asks for the same fast file); the parser
+imports nothing of this project. Since cod4-ff 0.3.0 the parser reads every asset type itself - effects,
+animations, weapons with what they hold, the map - and resolves every reference exactly (its sequential pass; since
+0.4.0 it has no pattern scanner and no calibration left), and since item 4 of November 2026 the exporters take
+everything they export from that pass instead of searching the zone themselves: the map's GfxWorld and clip map,
+the XModel, effect, weapon, sound and animation assets with their places, what a material, model or effect handle
+and an image or string reference stands for (`parser_hooks.asset_name`, `string_at`, `zone_offset`;
+`image_refs.py` for the images), the vertex and index arrays models share. This project's own pattern scans, its
+calibrations of chains of models, materials, effects and sounds, its guesses by name and the passes that filled
+what one map's zone left open from another map's are gone; `docs/findings.md` ("The exporters on the pass") lists
+what that changed in the shipped data. Earlier steps: the complete pass (25 November) gave the effects their
+materials, child effects, thunder sounds and the maps' own impact tables (15 files changed, 8 sound files added);
+the pass of cod4-ff 0.2.0 (24 November) had resolved the image names of 28 more materials in 15 map zones. The
 archives and zones of the game's language come from `tools/export/game_iwd.py` (`GameIwd`, `zone_path`), which applies the
 parser's rule (`cod4ff/iwd.py`: the engine's search order; of the localized archives only the chosen language's,
 English by default).
@@ -611,15 +680,14 @@ py tools/export/export_maps.py --game "C:/Games/Call of Duty 4" --map mp_strike 
 | `--map NAME` | Only this map (repeatable) |
 | `--usermaps` | All custom maps of `usermaps/` (see "Custom maps" below) |
 | `--minimap-only` | Only the 2D maps: `minimap.json` of each map, the compass image and the registry of the custom maps |
-| `--out DIR` | Output folder (default `maps3d/` in the project) |
+| `--out DIR` | Output folder (default `maps3d/` in the project). With another folder the export writes nothing into the project: `maps3d/manifest.json`, the usermaps' registry `assets/maps/usermaps.js` and their compass images `assets/maps/<map>.png` are only written for the project's own `maps3d/` |
 | `--tex-size N` | Maximum edge of the colour maps in pixels (default 1024) |
 | `--normal-tex-size N` | Maximum edge of the normal maps (default 512) |
 | `--map-tex-size N` | Maximum edge of the specular maps (default 256) - and of the normal maps when `--normal-tex-size` is not given, as before |
 | `--textures-only` | Only write the textures again that are smaller than the limits allow and than the game's image (after a change of the limits): every texture of `_textures/textures.json`, the first-person models' at `viewmodels_export.py`'s limit. Nothing else is written |
 | `--force` | Re-encode textures that are already in the shared cache |
-| `--force-models` | Re-export the player and weapon models even if they are up to date (their materials). Reproducible only over **all** maps (then `viewmodels_export.py --force`): two such runs give the same files byte for byte. With `--map X` it writes the models X shares with other maps from X's zone, which can resolve other bones and materials than the zone a full export takes them from last |
+| `--force-models` | Re-export the player and weapon models even if they are up to date (their materials). Two such runs over **all** maps (then `viewmodels_export.py --force`) give the same files byte for byte. With `--map X` it leaves every file as the full export does on 19 of the 26 maps; on mp_backlot, mp_backlot_x, mp_carentan, mp_citystreets, mp_coastal, mp_convoy and mp_manorhouse it changes three fields of one material (`mc/com_glass_shattered_inside`, which mp_manorhouse's zone defines differently from the stock zones) in up to 15 of the 25 `_characters` files of the wagon's and the hatchback's glass models - they hold it as the zone exported last has it; a full export puts them back |
 | `--hurt-only` | Only the hurt triggers, added to the `entities.json` of maps already exported |
-| `--share-materials` | Only fill the props' surfaces without a material from the same model in other maps (`props.json`; also done after every export) |
 | `--fx-only` | Only the effects: each map's `fx.json`, the shared `_fx/common.json` and the effects' debris models in `_characters/` (and the textures of their materials) |
 | `--prop-collision` | Only the props' collision triangles of each map (`props_coll.bin`, the `collision` entry of `props.json`) |
 | `--script-models` | Only the script models of each map (`entities.json` → `scriptModels`, their models in `_characters/`, their collision `script_coll.bin`) |
@@ -630,7 +698,7 @@ py tools/export/export_maps.py --game "C:/Games/Call of Duty 4" --map mp_strike 
 | `--sound-snr N` | `--sound-format hybrid`: the signal-to-noise ratio in dB below which a sound is written as FLAC (default 25) |
 | `--sound-jobs N` | Processes that encode the sounds side by side (default: one per processor) |
 | `--dyn-ents` | Only the dynamic entities of maps already exported (`dynents.json`, `dynents.bin`), with the textures of materials no exported file has yet |
-| `--promod DIR` | The source of Promod (the folder with `weapons/mp`, `fx`, `soundaliases`; read only) for the demos of Promod servers. Default: the folder `promod_x-master` beside the project folder; `none`: export without Promod's weapon files, effects and sounds. A folder that is not there ends the export with a message. Also an option of `viewmodels_export.py` and `weapons_export.py` |
+| `--promod DIR` | The source of Promod (the folder with `weapons/mp`, `fx`, `soundaliases`; read only) for the demos of Promod servers. Default: the folder `cod4-promod_x` beside the project folder; `none`: export without Promod's weapon files, effects and sounds. A folder that is not there ends the export with a message. Also an option of `viewmodels_export.py` and `weapons_export.py` |
 | `--brush-models` | Only the brush models with render surfaces of maps already exported (`script_brushmodel` entities: `world.json` → `brushModels`, their draw groups in `world.bin`), which the viewer places at their entities |
 | `--lightgrid-only` | Only the lighting data of each map: `lightgrid.bin`, `sight.bin`, `probes.webp`, `cells.bin`, `lightmap<N>_secondary/_primary.webp`, `sky.webp`, the sun and their entries in `world.json` |
 | `--anims-only` | Only the player animations and weapon models of `common_mp.ff` |
@@ -780,9 +848,9 @@ these: `--anims-only`):
   The textures of the first-person models - colour, normal and specular maps - are written at the game's own size
   (`--tex-size`, default 2048: no image of the game is larger): the gun and the hands fill a large part of the screen
   at arm's length (149 textures, 74 of them larger than the other exporters' limits).
-  It also writes the numbers of Promod's weapon files (`promod_x-master/weapons/mp`, read only) as the
+  It also writes the numbers of Promod's weapon files (`cod4-promod_x/weapons/mp`, read only) as the
   differences to the stock files (`"promod"`), the HUD's ammo / clip names and the grenades' projectile models.
-  The exporters look for Promod's source in the folder `promod_x-master` beside the project folder; `--promod DIR` names
+  The exporters look for Promod's source in the folder `cod4-promod_x` beside the project folder; `--promod DIR` names
   another one, `--promod none` exports without it (`export_maps.py`, `viewmodels_export.py`, `weapons_export.py`).
 - `hud_export.py` writes the first-person HUD's images, fonts and strings (`maps3d/_hud/`: the minimap frame, the compass pings,
   the hit marker, the reticles, the hints, the grenade icons; 97 images) from the `.iwd`
@@ -920,16 +988,30 @@ models. Details:
 - Two lamp materials of mp_manorhouse (`mc/mtl_bi_command_center_panel_1_lit`, `mc/mtl_lights_tinhathood_on`):
   their colour map is an image reference no rule places; drawn in the material's colour.
 - Water (`wc/*water*`, the game's own water shader) is drawn as a flat translucent colour.
-- The props use LOD 0 and the coarsest LOD; the game's LODs in between are not exported.
-- Promod sets its clients' `r_lodbiasrigid` and `r_lodbiasskinned` to -1000 (`promod/client.gsc`): on a Promod server
-  the game keeps every LOD of a model 1,000 units longer and culls it 1,000 units later. The viewer applies the stock
-  rule (bias 0) to props, dynamic entities, players and their weapons; `Props.lodBias` is there to try the other.
-- The props' LOD distance is measured to the bounds' centre with the zoom factor of a 65 degree view at 4:3; the game
-  measures to the placement's origin with `tanHalfFovY x 2.118673` (`r_add_staticmodel.cpp`, `r_scene.cpp
-  R_UpdateLodParms`) - the dynamic entities use the game's.
-- The dynamic entities cost one draw call per model, LOD and surface in view; drawn in one batch per material they
-  would cost about a third of that (the per-entity lighting would have to come from a texture lookup).
-- A weapon lying on the ground is drawn at any distance; the game stops at the model's last LOD distance.
+- The props use LOD 0 and the coarsest LOD; the game's LODs in between are not exported (about seven of ten prop
+  models with two exported LODs have one or two more in the game: between LOD 0's distance and theirs the viewer draws
+  the coarsest one where the game draws a finer one). When a prop switches or disappears is the game's rule.
+- Promod sets its clients' `r_lodbiasrigid` and `r_lodbiasskinned` to -1000 and `sm_enable` to 0 (`promod/client.gsc`):
+  on a Promod server the game keeps every LOD of a model 1,000 units longer, culls it 1,000 units later and draws no
+  shadow maps. The viewer applies these to a Promod demo while the Graphics option *Promod client settings* is on (the
+  default), the stock values otherwise, and with them `r_dlightlimit 0`, `fx_drawclouds 0`, `r_fog 0` and
+  `r_specularcolorscale 0`. Not applied: the player's own choices in Promod's menu (sunlight 1.2 / stock / off, film
+  tweaks, normal maps, texture filter, the fov scale other than 1.125) - a demo does not record them: the server sets
+  them when the player connects or changes them, not while the demo is recorded.
+- The players' bodies and the weapons in their hands pick their LOD with the zoom factor of a 65 degree view at 4:3
+  (1.2 % off the game's `tanHalfFovY x 2.118673`) and 8 % hysteresis; the props, the dynamic entities and the weapons
+  on the ground use the game's rule (`r_add_staticmodel.cpp`, `r_scene.cpp R_UpdateLodParms`).
+- The props and the dynamic entities cost one draw call per model, LOD and surface in view (mp_strike / mp_crossfire /
+  mp_citystreets: 125 - 196 and 13 - 69 of a frame's 400 - 630 calls, for 75 - 114 and 8 - 20 materials). One batch per
+  material was measured before building it (2026-11): with every repeat draw of a material skipped altogether - less
+  than any batch can save - Chrome's script time per frame changed by 0 to -4 % and its frame time within the noise,
+  Firefox's frame by -4 to -11 %; and Firefox has no `WEBGL_multi_draw`, so a batch there would have to be merged
+  geometry (3 - 7 MB more per map for the entities, 44 - 58 MB for the props) or vertices pulled from textures. Not
+  built. What a frame's calls cost is the change of material (three.js sets every uniform of a material anew), not the
+  further calls of one material.
+- A weapon lying on the ground and the weapon in a player's hands are drawn with LOD 0 up to the model's last LOD
+  distance; the game's coarser LODs in between are not exported. A grenade in flight is drawn at any distance (no LOD
+  distances exported for the projectile models).
 - Normal maps are lossy WebP: at 512 px the encoding costs about as much detail as halving the size would. One grey
   image with x and y side by side has less than half the error for about a quarter more bytes (not built).
 
@@ -1108,6 +1190,7 @@ js/view3d/               view3d (scene, loop, Camera / Display / Graphics popove
                          first person), ammo (the HUD's ammo as the game keeps it), hudtext (the game's
                          fonts and strings), hudConfig (the HUD's dvars), hudFrame (the HUD canvas is
                          drawn only when its picture changes), tracers (the bullet tracers),
+                         panelBlur (the blur behind the viewer's glass panels, drawn into the frame in Firefox),
                          worldWeapons (dropped weapons, grenades in flight), audit
                          (?audit=1: the assets coloured by the asset audit's status), matinfo
                          (?matinfo=1: hover / click names the material and textures of a surface),
@@ -1121,8 +1204,8 @@ tools/export/            export_maps.py, xmodel.py + props_export.py (prop model
                          datafile.py (the maps' binaries stored gzipped: pack / unpack / check),
                          cod4ff (the fast file parser: a generated copy of cod4-ff's package, never
                          edited here), vendor_cod4ff.py (makes and checks that copy), parser_hooks.py
-                         (how the exporters open a fast file: the readers of the parser's
-                         sequential pass), game_iwd.py
+                         (how the exporters open a fast file - once per run - and what they read
+                         from the parser's sequential pass), game_iwd.py
                          (the .iwd archives and zones of one language),
                          characters_export.py (player models with skeleton and skin weights),
                          xanim.py + animtree.py + anims_export.py (player animations and the
@@ -1183,7 +1266,7 @@ node tools/audit/browser/run.mjs
 ```
 
 A suite by name (`smoke`, `badfiles`, `hud`, `scores`, `killfeed`, `storagekeys`, `pov`, `timebar`, `notes`, `steps`, `track`, `vmanim`, `deaths`, `touch`,
-`export`, `extras`, `polish` - these run when no suite is named - and on request `fxhash`, `cullcheck`, `dynmatrix`, `heldweapon`, `soundload`,
+`export`, `extras`, `polish` - these run when no suite is named - and on request `fxhash`, `cullcheck`, `dynmatrix`, `heldweapon`, `droppedweapon`, `proplod`, `promodfx`, `soundload`,
 `soundmix`, `soundexact`, `perf`, `leak`), `--browsers chrome,firefox` (the default: both; some suites run in Chrome only),
 `--base <the server's address>`, `--demos a.dm_1,b.dm_1`. Each run prints one line; details in
 `tools/audit/out/browser/`. Exit code 1 when a check fails or the page logged an error, a warning or a failed request. `killfeed`
@@ -1194,7 +1277,12 @@ prints the effects' output as hashes: compare two runs after a change to `fx.js`
 for a demo's map: every placement left out of a frame lies outside the camera's frustum, for the app's own frames and for
 3,000 random cameras, the dynamic entities included (run it after a change to `props.js`). `dynmatrix` builds every
 map's dynamic entities and checks that each is in the viewer's meshes exactly once (no demo needed). `heldweapon`
-checks that a player's weapon is drawn at every body LOD up to its own last LOD distance. `soundexact` compares the
+checks that a player's weapon is drawn at every body LOD up to its own last LOD distance. `droppedweapon` checks that a
+weapon on the ground is drawn up to its model's last LOD distance and not beyond. `proplod` checks every prop
+placement's LOD pick against the game's rule for a static model, exactly at cameras spread over the demo and on the
+playing demo's frames (run it after a change to `props.js`). `promodfx` checks Promod's client settings in the picture
+of a Promod demo - no particle clouds, no effect lights, no fog, no highlights of the lights - with effects of the map's
+data played in front of the camera, and the stock game's after the option is switched off. `soundexact` compares the
 decoded sound files with reference samples, sample for sample (`--args '{"list":"<url>"}'`, see the scenario);
 `soundload` lists what a demo fetches and decodes for its sounds; `soundmix` prints the MP4 export's sound mix as hashes.
 

@@ -1029,11 +1029,10 @@
    ]
   },
   "bi_command_center_panel_1_a": {
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
     "1 bones, 2 rigid vertex lists",
-    "mc/mtl_bi_command_center_panel_1_lit: image reference NOT resolved",
-    "mc/mtl_bi_command_center_panel_1_lit: no colour map exported",
+    "mc/mtl_bi_command_center_panel_1_lit: image reference resolved",
     "mc/mtl_bi_command_center_panel_1_lit: technique set: emissive"
    ]
   },
@@ -2046,11 +2045,10 @@
    "issues": []
   },
   "lights_tinhatlamp_on": {
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
     "1 bones, 3 rigid vertex lists",
-    "mc/mtl_lights_tinhathood_on: image reference NOT resolved",
-    "mc/mtl_lights_tinhathood_on: no colour map exported",
+    "mc/mtl_lights_tinhathood_on: image reference resolved",
     "vertex colours (54 of 570 not white, rgb down to 72, alpha down to 255)"
    ]
   },
@@ -6421,11 +6419,10 @@
    "blend": null,
    "doubleSided": false,
    "textureAlpha": false,
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
     "technique set: emissive",
-    "image reference NOT resolved",
-    "no colour map exported"
+    "image reference resolved"
    ]
   },
   "mc/pb_woodplanks_01": {
@@ -8211,10 +8208,9 @@
    "blend": null,
    "doubleSided": false,
    "textureAlpha": false,
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
-    "image reference NOT resolved",
-    "no colour map exported"
+    "image reference resolved"
    ]
   },
   "mc/me_cargocontainer_interiorwall_flat": {
@@ -11747,7 +11743,7 @@
    "alphaTest": "gt0",
    "blend": "one/invsrcalpha",
    "doubleSided": false,
-   "textureAlpha": false,
+   "textureAlpha": true,
    "status": "ok",
    "issues": [
     "image reference resolved"
@@ -13098,17 +13094,11 @@
   "dynModels": 19,
   "imageRefs": {
    "references": 129,
-   "resolved": 121,
-   "semanticMismatch": 3,
-   "fromModels": 875,
-   "materialChains": 349,
-   "calibratedChains": 7,
-   "ownPlaced": 33,
-   "ownOverridden": 0,
-   "ownRejected": 2
+   "resolved": 128,
+   "texturesNamed": 335
   },
   "colourMapRefs": 56,
-  "colourMapRefsUnresolved": 3,
+  "colourMapRefsUnresolved": 0,
   "normalMapsUnswizzled": 0,
   "alphaTexturesWithoutExact": 0
  }

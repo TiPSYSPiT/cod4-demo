@@ -1418,7 +1418,7 @@
     "alpha from the vertex colours (down to 0)",
     "alpha from the vertex colours (down to 45)",
     "blend srcalpha/invsrcalpha",
-    "image reference NOT resolved",
+    "image reference resolved",
     "water (own shader)"
    ]
   },
@@ -1765,7 +1765,6 @@
   "wc/com_glass_shattered_inside": {
    "status": "ok",
    "issues": [
-    "colour map guessed by name (material mc/com_glass_shattered_inside)",
     "image reference resolved"
    ]
   }
@@ -4915,7 +4914,7 @@
    "textureAlpha": false,
    "status": "ok",
    "issues": [
-    "image reference NOT resolved",
+    "image reference resolved",
     "blend srcalpha/invsrcalpha",
     "water (own shader)"
    ]
@@ -5775,8 +5774,7 @@
    "textureAlpha": true,
    "status": "ok",
    "issues": [
-    "image reference resolved",
-    "colour map guessed by name (material mc/com_glass_shattered_inside)"
+    "image reference resolved"
    ]
   },
   "mc/mtl_styroform": {
@@ -6984,10 +6982,9 @@
    ]
   },
   "gfx_spotlight_lensflare_eyeoffset": {
-   "status": "missing-texture",
+   "status": "ok",
    "issues": [
-    "blend one/one",
-    "no colour map exported (drawn as a soft round sprite)"
+    "blend one/one"
    ]
   },
   "gfx_spotlight_lensflare_glwz20_eye10": {
@@ -7019,17 +7016,11 @@
   "dynModels": 29,
   "imageRefs": {
    "references": 87,
-   "resolved": 79,
-   "semanticMismatch": 5,
-   "fromModels": 386,
-   "materialChains": 153,
-   "calibratedChains": 2,
-   "ownPlaced": 26,
-   "ownOverridden": 0,
-   "ownRejected": 0
+   "resolved": 87,
+   "texturesNamed": 183
   },
   "colourMapRefs": 33,
-  "colourMapRefsUnresolved": 2,
+  "colourMapRefsUnresolved": 0,
   "normalMapsUnswizzled": 0,
   "alphaTexturesWithoutExact": 0
  }

@@ -1,16 +1,16 @@
 /* The 3D view's graphics settings (the Graphics popover of the rail): the game's lighting, the sun
- * shadows, the specular lighting, the effects and the POV weapon. They take effect when the 3D map
- * is loaded, so a change rebuilds the 3D view (main.js: app.reload3d) - except a "live" one, which the
+ * shadows, the specular lighting, the effects, the POV weapon, the antialiasing and the render scale. They take effect when
+ * the 3D map is loaded, so a change rebuilds the 3D view (main.js: app.reload3d) - except a "live" one, which the
  * view applies at once. Remembered in localStorage; a URL parameter (?lighting=scene, ?shadows=off,
- * ?fx=all|ambient|demo|off, ?viewmodel=off, ?crosshair=off) overrides it for that page. The defaults:
- * app/defaults.js. */
+ * ?fx=all|ambient|demo|off, ?viewmodel=off, ?crosshair=off, ?antialias=off, ?scale=75|50, ?promod=off) overrides it for that
+ * page. The defaults: app/defaults.js. */
 import { DEFAULTS, GRAPHICS_KEY as KEY } from '../app/defaults.js';
 
 /** key, URL parameter, values ([value, label, title]) */
 export const GRAPHICS = [
   { key: 'lighting', label: 'Lighting', title: 'Game: the players, props and effects lit by the map\'s light grid, reflection probes and sun, as in the game. Simple: plain scene lights (faster).',
     values: [['game', 'Game'], ['scene', 'Simple']] },
-  { key: 'shadows', label: 'Sun shadows', title: 'The sun\'s shadow map: world, props and players cast shadows (needs the game lighting)',
+  { key: 'shadows', label: 'Sun shadows', title: 'The sun\'s shadow map: world, props and players cast shadows (needs the game lighting; not drawn for a demo from a Promod server while Promod client settings is on)',
     values: [['on', 'On'], ['off', 'Off']] },
   // the game's r_specular (KisakCOD r_material_override.cpp Material_GetRemappedFeatures_RunTime): off, every material is
   // drawn with its technique without the specular map - no highlights of the sun and the lights, no reflection probes;
@@ -29,6 +29,22 @@ export const GRAPHICS = [
     values: [['on', 'On'], ['off', 'Off']] },
   // the game's fx_marks: the marks effects leave (fx.js addMarks / drawMarks)
   { key: 'marks', label: 'Impact marks', live: true, url: false, title: 'The marks shots and explosions leave for the round (the game\'s fx_marks): bullet holes, blood and grenade craters',
+    values: [['on', 'On'], ['off', 'Off']] },
+  // the multisampling of the 3D picture: a property of the WebGL context, asked for when the context is made (view3d.js) -
+  // a change makes the 3D view anew, with a new context
+  { key: 'antialias', label: 'Antialiasing', title: 'Smooth edges: the 3D picture is drawn with several samples per pixel (multisampling). Off: hard edges - a faster view on a slow graphics card',
+    values: [['on', 'On'], ['off', 'Off']] },
+  // the 3D picture's resolution: per cent of the view's own pixels in each direction (view3d.js resize); the browser
+  // stretches the picture to the view. The HUD, the labels and the 2D map are not part of it
+  { key: 'scale', label: 'Render scale', live: true, title: 'The resolution of the 3D picture, in per cent of the view\'s size in each direction; the picture is stretched to the view. Lower: softer, and faster on a slow graphics card (75 %: 56 % of the pixels, 50 %: a quarter). The HUD, the labels and the panels stay sharp',
+    values: [['100', '100 %'], ['75', '75 %'], ['50', '50 %']] },
+  // what Promod sets on its clients (promod/client.gsc use_config: setClientDvars, enforced by its HUD): r_lodBiasRigid and
+  // r_lodBiasSkinned -1000 - every model keeps each LOD 1000 units longer and is culled 1000 units later - and sm_enable 0:
+  // no shadow maps -, and the other picture settings of that list: r_specularColorScale 0 (no highlights of the sun and the
+  // lamps), r_fog 0, fx_drawClouds 0 (no particle clouds: snow, rain, dust in the air, glass and blood spray), r_dlightLimit
+  // 0 (no light from explosions and other effects) (view3d.js load). Only for a demo recorded on a Promod server; off:
+  // the stock game's values. On by default: what the players of such a demo had on their screens
+  { key: 'promod', label: 'Promod client settings', title: 'For a demo from a Promod server: the picture with the settings Promod forces on its players - models keep their detail 1,000 units longer and disappear 1,000 units later (r_lodBiasRigid / r_lodBiasSkinned -1000), no shadow maps (sm_enable 0: the baked light only, whatever Sun shadows says), no light from explosions and other effects (r_dlightLimit 0), no particle clouds - snow, rain, dust in the air, glass and blood spray (fx_drawClouds 0), no fog (r_fog 0), and with Specular Lighting on no highlights of the sun and the lamps (r_specularColorScale 0). Off: the stock game\'s settings. No effect on other demos',
     values: [['on', 'On'], ['off', 'Off']] }
 ];
 const known = (key, v) => GRAPHICS.find(g => g.key === key).values.some(x => x[0] === v);

@@ -33,6 +33,9 @@ C4.define('collect', function (C4) {
     'right_arm_upper', 'left_arm_upper', 'right_arm_lower', 'left_arm_lower', 'right_hand', 'left_hand',
     'right_leg_upper', 'left_leg_upper', 'right_leg_lower', 'left_leg_lower', 'right_foot', 'left_foot', 'gun'];
   const IMPACT_VICTIM_DIST = 80;    // bullet impact -> nearest player within this distance = victim (≈)
+  // CODTV hit through a wall: the shot's start is where the bullet left the wall - on the line from the shooter's eye
+  // (standing: 60 over his origin) to the impact, the detour through it at most this many units
+  const CODTV_EYE = 60, CODTV_DETOUR = 24;
   const EXPLOSIONS = new Set([K.EV.GRENADE_EXPLODE, K.EV.FLASHBANG_EXPLODE, K.EV.CUSTOM_EXPLODE,
     K.EV.CUSTOM_EXPLODE_NOMARKS, K.EV.ROCKET_EXPLODE, K.EV.ROCKET_EXPLODE_NOMARKS]);
   // own-kill metrics (ownKills.js): a shot of a player, and every event of a player that makes a sound
@@ -210,7 +213,10 @@ C4.define('collect', function (C4) {
       povImpacts: [],
       /* CODTV: a player hit whose un2 carries the damage. Byte 0 is 1, byte 1 is the hit location,
        * the high 16 bits are the damage, attackerEntityNum is the victim. Only a shot whose start
-       * sits next to the shooter is kept, so a stock demo's leftover un2 is not a hit. */
+       * sits next to the shooter (or, through a wall, on the line to the impact) and whose impact sits at
+       * the victim is kept, so a stock demo's leftover un2 is not a hit. A stock server sends no bullet
+       * event for a player hit at all (Bullet_ImpactEffect: no effect on a client) and un2 stays 0.
+       * {t, shooter, victim, damage (raw: before the victim's health), hitloc, weapon, x, y, z} */
       codtvHits: [],
       // lethal flesh impacts of every shooter: {t, shooter, weapon, head} - the weapon of headshot kills
       lethalImpacts: [],
@@ -686,8 +692,10 @@ C4.define('collect', function (C4) {
       return true;
     }
 
-    /* CODTV player hit: un2 mark 1, hit location, damage, victim in attackerEntityNum.
-     * The shot start has to sit next to the shooter. A stock demo leaves un2 at 0. */
+    /* CODTV player hit: un2 mark 1, hit location (g_HitLocNames), damage, victim in attackerEntityNum.
+     * The shot start has to sit next to the shooter, or on the line to the impact (a wallbang); the impact at
+     * the victim. Not hits: un2 mark 2 (no location, no damage) and damage 0 (no damage done: a teammate, a
+     * player already dying). A stock demo leaves un2 at 0. */
     function codtvPlayerHit(t, st) {
       const packed = st[E_UN2] | 0;
       if ((packed & 0xff) !== 1) return null;
@@ -699,14 +707,26 @@ C4.define('collect', function (C4) {
       if (shooter >= 64 || victim >= 64 || victim === shooter) return null;
       const p = lastPos.get(shooter);
       if (!p || t - p[0] > 300) return null;
-      const dist = Math.hypot(u2f(st[E_U0]) - p[1], u2f(st[E_U0 + 1]) - p[2], u2f(st[E_U0 + 2]) - p[3]);
-      if (dist < 8 || dist > 140) return null;
+      const sx = u2f(st[E_U0]), sy = u2f(st[E_U0 + 1]), sz = u2f(st[E_U0 + 2]);
+      const ix = u2f(st[E_POS]), iy = u2f(st[E_POS + 1]), iz = u2f(st[E_POS + 2]);
+      const dist = Math.hypot(sx - p[1], sy - p[2], sz - p[3]);
+      if (dist < 8) return null;
+      // the shot's start next to the shooter - or, for a bullet that went through a wall, where it left the last
+      // surface: then it lies on the line from the shooter's eye to the impact (the detour through it is short)
+      if (dist > 140) {
+        const ez = p[3] + CODTV_EYE;
+        const detour = Math.hypot(sx - p[1], sy - p[2], sz - ez) + Math.hypot(ix - sx, iy - sy, iz - sz) - Math.hypot(ix - p[1], iy - p[2], iz - ez);
+        if (detour > CODTV_DETOUR) return null;
+      }
       const vp = lastPos.get(victim);
       if (!vp || t - vp[0] > 300) return null;
-      const atVictim = Math.hypot(u2f(st[E_POS]) - vp[1], u2f(st[E_POS + 1]) - vp[2], u2f(st[E_POS + 2]) - vp[3]);
+      const atVictim = Math.hypot(ix - vp[1], iy - vp[2], iz - vp[3]);
       if (atVictim > IMPACT_VICTIM_DIST) return null;
+      // (a CODTV event carries no weapon: the one the shooter holds)
+      const held = lastWeapon.get(shooter);
+      const weapon = (st[E_WEAPON] | 0) || (held && t - held[0] <= 1000 ? held[1] : 0);
       return {
-        t, shooter, victim, damage, hitloc: CODTV_HITLOC[loc] || null, weapon: st[E_WEAPON] | 0,
+        t, shooter, victim, damage, hitloc: CODTV_HITLOC[loc] || null, weapon,
         x: R(u2f(st[E_POS])), y: R(u2f(st[E_POS + 1])), z: R(u2f(st[E_POS + 2]))
       };
     }

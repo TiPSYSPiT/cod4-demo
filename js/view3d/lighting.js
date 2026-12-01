@@ -356,13 +356,20 @@ export const PROBES = { atlas: { value: null }, count: { value: 1 }, on: { value
  *  technique set's name loses its s0..s4 token) - their pixel shaders (e.g. lm_hsm_sun_r0c0n0 against
  *  lm_hsm_sun_r0c0n0s0, lp_hsm_sun_r0c0d0n0 against ..._s0) sample neither the specular map nor the reflection probe
  *  and add no sun / light highlight: colour x light only. A uniform: switched at once, no shader compiled again */
-const SPECULAR = { on: { value: 0 } };
+const SPECULAR = { on: { value: 0 }, lights: { value: 1 } };
 /** Specular Lighting on / off: the uniform, and the specular maps' images - not loaded while it is off (materialShading;
  *  textures.js), loaded when it is switched on (their materials show them as they arrive) */
 export function setSpecular(on) {
   SPECULAR.on.value = on ? 1 : 0;
   holdBack(!on);
 }
+/** the game's r_specularColorScale as 1 or 0: the sun's and the lamps' specular colour is scaled by it (gfx_d3d/r_scene.cpp
+ *  R_SetSunConstants, r_draw_shadowable_light.cpp), so 0 leaves the reflection probes' part of the specular term and takes
+ *  the highlights of the lights. 1 in the stock game; a Promod server sets its players' to 0 (view3d.js: Promod client
+ *  settings) */
+export function setSpecularLights(on) { SPECULAR.lights.value = on ? 1 : 0; }
+/** {on, lights}: Specular Lighting and the lights' highlights as they are set (the browser checks) */
+export function specularState() { return { on: SPECULAR.on.value, lights: SPECULAR.lights.value }; }
 
 /** The map's reflection probes (tools/export/export_maps.py -> maps3d/<map>/probes.webp): per probe
  *  one row of its six 64 x 64 cube faces in the game's order (+X, -X, +Y, -Y, +Z, -Z), read with the
@@ -579,6 +586,7 @@ const SURFACE_GLSL = `
 uniform float uProbeCount;
 uniform float uProbeOn;
 uniform float uSpecOn;
+uniform float uSpecLights;
 ${LIGHTS_GLSL}
 // a probe's cube read with the D3D face conventions (s right, t down) and the world direction; the
 // game's value: rgb x alpha of its RGBM texels = the decoded colour / 4 (probes.webp holds colour / 2)
@@ -618,7 +626,7 @@ vec3 lgSpecular(vec3 N, vec3 V, vec4 spec, vec4 env, float probe, vec3 L, vec3 C
   if (uProbeOn > 0.5 && probe > 0.5) s = lgProbe(R, probe, 6.0 - 8.0 * spec.a);
   if (vis > 0.0) {
     float lobe = clamp(exp((dot(R, L) - 0.99925) * (exp2(9.37752 * spec.a) + 7.0)), 0.0, 1.0);
-    s += vis * lobe * C * env.w;
+    s += vis * lobe * C * env.w * uSpecLights;                   // (r_specularColorScale: 1, or 0 on a Promod client)
   }
   float f = pow(1.0 - abs(nv), env.z);
   return s * spec.rgb * mix(env.x, env.y, f);
@@ -673,6 +681,7 @@ export function gameWorld(material, lm, shading, alpha = null) {
     shader.uniforms.uProbeCount = PROBES.count;
     shader.uniforms.uProbeOn = PROBES.on;
     shader.uniforms.uSpecOn = SPECULAR.on;
+    shader.uniforms.uSpecLights = SPECULAR.lights;
     lightUniforms(shader);
     shader.uniforms.uLmSecondary = { value: lm.secondary };
     shader.uniforms.uLmPrimary = { value: lm.primary };
@@ -979,6 +988,7 @@ export function gridLit(material, objectUniforms, shading = null, atlas = null) 
     shader.uniforms.uProbeCount = PROBES.count;
     shader.uniforms.uProbeOn = PROBES.on;
     shader.uniforms.uSpecOn = SPECULAR.on;
+    shader.uniforms.uSpecLights = SPECULAR.lights;
     shader.uniforms.uLgSpecMap = { value: shading && shading.specularMap };
     shader.uniforms.uLgNormalMap = { value: shading && shading.normalMap };
     shader.uniforms.uLgDetailMap = { value: shading && shading.detailMap };

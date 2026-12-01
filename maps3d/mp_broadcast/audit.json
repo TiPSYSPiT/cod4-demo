@@ -1614,7 +1614,7 @@
   "wc/com_glass_clear": {
    "status": "ok",
    "issues": [
-    "image reference NOT resolved"
+    "image reference resolved"
    ]
   },
   "wc/hdrportal_darken_more": {
@@ -3360,6 +3360,18 @@
    "status": "ok",
    "issues": []
   },
+  "mc/mtl_news_ticker_chain": {
+   "name": "mc/mtl_news_ticker_chain",
+   "class": "lit",
+   "texture": "news_ticker_chain_col#0",
+   "format": "DXT5 32x256",
+   "alphaTest": "ge128",
+   "blend": null,
+   "doubleSided": false,
+   "textureAlpha": true,
+   "status": "ok",
+   "issues": []
+  },
   "mc/mtl_news_ticker_metal_rail": {
    "name": "mc/mtl_news_ticker_metal_rail",
    "class": "lit",
@@ -4446,18 +4458,6 @@
    "status": "ok",
    "issues": []
   },
-  "mc/mtl_news_ticker_chain": {
-   "name": "mc/mtl_news_ticker_chain",
-   "class": "lit",
-   "texture": "news_ticker_chain_col#0",
-   "format": "DXT5 32x256",
-   "alphaTest": "ge128",
-   "blend": null,
-   "doubleSided": false,
-   "textureAlpha": true,
-   "status": "ok",
-   "issues": []
-  },
   "mc/com_glass_clear": {
    "name": "mc/com_glass_clear",
    "class": "lit",
@@ -5339,7 +5339,7 @@
    "textureAlpha": true,
    "status": "ok",
    "issues": [
-    "image reference NOT resolved"
+    "image reference resolved"
    ]
   },
   "wc/hdrportal_darken_more": {
@@ -8263,17 +8263,11 @@
   "dynModels": 58,
   "imageRefs": {
    "references": 118,
-   "resolved": 111,
-   "semanticMismatch": 1,
-   "fromModels": 511,
-   "materialChains": 199,
-   "calibratedChains": 8,
-   "ownPlaced": 33,
-   "ownOverridden": 0,
-   "ownRejected": 1
+   "resolved": 118,
+   "texturesNamed": 209
   },
   "colourMapRefs": 58,
-  "colourMapRefsUnresolved": 2,
+  "colourMapRefsUnresolved": 0,
   "normalMapsUnswizzled": 0,
   "alphaTexturesWithoutExact": 0
  }

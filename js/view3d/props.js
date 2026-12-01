@@ -32,9 +32,9 @@ const SECTION_TYPES = { position: Float32Array, normal: Int8Array, uv: Float32Ar
 // cull: the placements kept are those that can show while the camera has turned less than CULL_TURN (radians) and moved less
 // than CULL_MOVE (units) since they were picked, with the same projection - then they are picked anew
 const CULL_TURN = 0.14, CULL_MOVE = 40;
-// the dynamic entities' LOD distance is the eye's distance times the view's zoom: tan(fov_y / 2) x this (R_UpdateLodParms
-// invFovScale; r_lodScaleRigid 1 and r_lodBiasRigid 0, the game's defaults)
-const DYN_LOD_ZOOM = 2.118673086166382;
+// the LOD distance of a prop and of a dynamic entity is the eye's distance times the view's zoom: tan(fov_y / 2) x this
+// (R_UpdateLodParms invFovScale; r_lodScaleRigid 1 and r_lodBiasRigid 0, the game's defaults)
+const LOD_ZOOM = 2.118673086166382;
 
 /** placement matrix of instance i: world = origin + scale * (x*forward + y*left + z*up) */
 function placement(buf, o, out) {
@@ -322,13 +322,14 @@ export class Props {
       rec.sphere = placementSpheres(P, lodSets.map(([lod]) => lod), from, list, st);
       rec.sets = rec.meshes.map(() => []);                  // per mesh: the placements of the LOD pick (pack)
       rec.drawn = rec.meshes.map(() => null);               // per mesh: the placements in the mesh's buffers now
-      // the point the LOD distance is measured to (world): a prop's bounds centre, a dynamic entity's origin
-      rec.centre = new Float32Array(list.length * 3);
+      // the point the LOD distance is measured to (world): the placement's origin, as the game measures it for a static
+      // model (GfxStaticModelDrawInst.placement.origin) and for an entity; a prop's scale beside it (updateLods)
+      rec.origin = new Float32Array(list.length * 3);
+      rec.scale = dynamic ? null : new Float32Array(list.length);
       list.forEach((i, k) => {
-        const o = i * st, sc = from[o + 13], c = model.mins && !dynamic ? [0, 1, 2].map(q => (model.mins[q] + model.maxs[q]) / 2 * sc) : [0, 0, 0];
-        rec.centre[k * 3] = from[o + 1] + c[0] * from[o + 4] + c[1] * from[o + 7] + c[2] * from[o + 10];
-        rec.centre[k * 3 + 1] = from[o + 2] + c[0] * from[o + 5] + c[1] * from[o + 8] + c[2] * from[o + 11];
-        rec.centre[k * 3 + 2] = from[o + 3] + c[0] * from[o + 6] + c[1] * from[o + 9] + c[2] * from[o + 12];
+        const o = i * st;
+        rec.origin[k * 3] = from[o + 1]; rec.origin[k * 3 + 1] = from[o + 2]; rec.origin[k * 3 + 2] = from[o + 3];
+        if (rec.scale) rec.scale[k] = from[o + 13] > 0 ? from[o + 13] : 1;
       });
       // per placement: the mesh (LOD) it is drawn with - a prop: 0 LOD 0, 1 the coarse LOD, 2 none; a dynamic entity: the
       // mesh's index, meshes.length none (updateLods)
@@ -448,33 +449,38 @@ export class Props {
     return mode;
   }
 
-  /** the game's LOD per placement (XModelGetLodForDist, R_SetLodOrigin): the distance from the eye to the bounds' centre,
-   *  scaled by the view's zoom (tan(fov_y / 2) against the default 65 degree view's), against each LOD's switch
-   *  distance: LOD 0 up to its distance, then the coarse one up to its own, none beyond (the game's cull distance) -
-   *  8 % hysteresis at each switch. Only models whose pick changed are repacked. camera: the view's camera.
+  /** the game's LOD per placement, as it picks a static model's (gfx_d3d/r_add_staticmodel.cpp
+   *  R_AddAllStaticModelSurfacesCamera): the distance from the eye to the placement's origin times the view's zoom
+   *  (R_UpdateLodParms: tan(fov_y / 2) x LOD_ZOOM), not drawn from the placement's cull distance on - the model's last
+   *  LOD distance times the placement's scale (r_bsp_load_obj.cpp: XModelGetLodOutDist x scale) -, else the LOD of that
+   *  distance divided by the scale (XModelGetLodForDist): LOD 0 below its distance, the coarse LOD beyond (the LODs
+   *  between the two are not exported). No hysteresis, as in the game. Only models whose pick changed are repacked.
+   *  camera: the view's camera.
    *  A dynamic entity (rec.dyn) as the game picks it (R_SkinXModel): the distance from the eye to its origin
-   *  (R_GetBaseLodDist) times the view's zoom (R_GetAdjustedLodDist: tan(fov_y / 2) x DYN_LOD_ZOOM), the first of all the
+   *  (R_GetBaseLodDist) times the view's zoom (R_GetAdjustedLodDist: tan(fov_y / 2) x LOD_ZOOM), the first of all the
    *  model's LODs whose distance is beyond that (XModelGetLodForDist), none when there is no such LOD - no hysteresis.
    *  this.lodBias (units, 0): the game's r_lodBiasRigid, added to the distance before the zoom (R_UpdateLodParms: scale and
    *  bias are both multiplied by it). The stock game has 0; Promod sets its clients' r_lodbiasrigid to -1000 (promod/
-   *  client.gsc use_config: every rigid model keeps each LOD 1000 units longer and is culled 1000 units later) - not
-   *  applied here, the props keep the stock rule; set it (and reset this.lodEye) to see a Promod client's picks */
+   *  client.gsc use_config: every rigid model keeps each LOD 1000 units longer and is culled 1000 units later) - set by
+   *  the view for a Promod demo with the Graphics option Promod client settings (view3d.js load; with this.lodEye reset) */
   updateLods(camera) {
     if (this.mode !== 'high' || !this.lodRecs) return false;
-    const e = camera.position, k = Math.tan(camera.fov * Math.PI / 360) / Math.tan(25.53 * Math.PI / 180);
-    if (this.lodEye && this.lodEye.distanceToSquared(e) < 16 && Math.abs(this.lodK - k) < 0.01) return false;
-    this.lodEye = (this.lodEye || new THREE.Vector3()).copy(e); this.lodK = k;
-    const kd = Math.tan(camera.fov * Math.PI / 360) * DYN_LOD_ZOOM, bias = this.lodBias || 0;
+    const e = camera.position, kd = Math.tan(camera.fov * Math.PI / 360) * LOD_ZOOM;
+    // (the picks are kept while the eye has moved less than 4 units and the zoom is the same)
+    if (this.lodEye && this.lodEye.distanceToSquared(e) < 16 && Math.abs(this.lodK - kd) < 0.01) return false;
+    this.lodEye = (this.lodEye || new THREE.Vector3()).copy(e); this.lodK = kd;
+    const bias = this.lodBias || 0;
     let changed = false;
     for (const rec of this.lodRecs) {
       if (rec.dyn) { if (this.pickDyn(rec, e, kd)) changed = true; continue; }
-      const C = rec.centre, n = rec.list.length, d0 = rec.dist[0], d1 = rec.single ? d0 : rec.dist[1];
+      const O = rec.origin, SC = rec.scale, n = rec.list.length, d0 = rec.dist[0], out = rec.single ? d0 : rec.dist[1];
       let dirty = false;
       for (let j = 0; j < n; j++) {
-        const dx = C[j * 3] - e.x, dy = C[j * 3 + 1] - e.y, dz = C[j * 3 + 2] - e.z, d = (Math.sqrt(dx * dx + dy * dy + dz * dz) + bias) * k;
-        const cur = rec.pick[j], h0 = cur === 0 ? 1.08 : cur > 0 ? 0.92 : 1, h1 = cur <= 1 && cur >= 0 ? 1.08 : cur === 2 ? 0.92 : 1;
-        const p = d < d0 * h0 ? 0 : d < d1 * h1 ? (rec.single ? 0 : 1) : 2;
-        if (p !== cur) { rec.pick[j] = p; dirty = true; }
+        // originDist = distance x ramp scale + ramp bias; culled at cullDist = the last LOD's distance x the placement's
+        // scale; the LOD of originDist / scale
+        const dx = O[j * 3] - e.x, dy = O[j * 3 + 1] - e.y, dz = O[j * 3 + 2] - e.z, d = (Math.sqrt(dx * dx + dy * dy + dz * dz) + bias) * kd;
+        const sc = SC[j], p = d >= out * sc ? 2 : d < d0 * sc ? 0 : 1;
+        if (p !== rec.pick[j]) { rec.pick[j] = p; dirty = true; }
       }
       if (!dirty) continue;
       changed = true;
@@ -490,7 +496,7 @@ export class Props {
    *  eye's (e) distance x kd, meshes.length when none is (not drawn); the meshes are repacked when a pick changed -> changed */
   pickDyn(rec, e, kd) {
     const bias = this.lodBias || 0;
-    const C = rec.centre, n = rec.list.length, D = rec.dist, nm = rec.single ? 1 : rec.meshes.length, none = rec.meshes.length;
+    const C = rec.origin, n = rec.list.length, D = rec.dist, nm = rec.single ? 1 : rec.meshes.length, none = rec.meshes.length;
     let dirty = false;
     for (let j = 0; j < n; j++) {
       const dx = C[j * 3] - e.x, dy = C[j * 3 + 1] - e.y, dz = C[j * 3 + 2] - e.z, d = (Math.sqrt(dx * dx + dy * dy + dz * dz) + bias) * kd;
