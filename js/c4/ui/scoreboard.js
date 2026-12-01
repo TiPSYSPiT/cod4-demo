@@ -9,13 +9,25 @@
   // the combat statistics (combat.js): rounds with 3+ kills
   const multi3 = p => (p.combat ? p.combat.multi[3] + p.combat.multi[4] + p.combat.multi[5] : 0);
   const byScore = (a, b) => (b.score == null ? -Infinity : b.score) - (a.score == null ? -Infinity : a.score);
+  const round1 = v => v == null ? null : Math.round(v * 10) / 10;
+  // DMG / ADR (combat.js damage): the CODTV bullet hits on enemies while a match round was live - raw, as the server
+  // recorded them; null in a demo without damage data
+  const DMG_TITLE = 'damage dealt: the raw damage of the bullet hits on enemies while a match round was live, as the server recorded it ' +
+    '(CODTV data of a CoD4X server demo; after the mod\'s damage scaling, not capped at the victim\'s health). Grenades, melee, falls and the bomb ' +
+    'are not in the data; damage on teammates is not counted (shown in the tooltip)';
+  const ADR_TITLE = 'average damage per round: DMG / the match rounds the player played (on a team when the round went live)';
+  const NO_DAMAGE = 'No damage data in this demo (only a CoD4X server\'s CODTV recording has damage values)';
 
   /** team totals as numbers (shared by the table and the JSON download) */
   function teamTotals(rows) {
     const sum = k => rows.reduce((a, p) => a + (p[k] || 0), 0);
     const csum = k => rows.reduce((a, p) => a + (p.combat ? p.combat[k] : 0), 0);
     const K = sum('kills'), D = sum('deaths'), ownK = sum('ownKills'), HS = sum('headshots');
+    // (no damage data: null; team ADR = the team's damage / its players' rounds played - an average player of the team)
+    const hasDmg = rows.some(p => p.damage != null), dmg = hasDmg ? sum('damage') : null, played = sum('roundsPlayed');
     return { score: sum('score'), kills: K, assists: sum('assists'), deaths: D, kd: D ? K / D : K,
+      damage: dmg, adr: hasDmg && played ? dmg / played : null, teamDamage: hasDmg ? sum('teamDamage') : null,
+      roundsPlayed: rows.some(p => p.roundsPlayed != null) ? played : null,
       nadeKills: sum('nadeKills'), nadeDeaths: sum('nadeDeaths'), tk: sum('teamkills'), teamKilled: sum('teamKilled'), hsPercent: ownK ? HS / ownK * 100 : null, plants: sum('plants'), defuses: sum('defuses'),
       openingKills: csum('openingKills'), openingDeaths: csum('openingDeaths'), trades: csum('trades'), multi3: rows.reduce((a, p) => a + multi3(p), 0),
       clutchesWon: csum('clutchesWon'), clutchesPlayed: csum('clutchesPlayed') };
@@ -63,6 +75,10 @@
           assists: p.assists,
           deaths: p.deaths,
           kd: round2(kd(p)),
+          damage: p.damage,
+          adr: round1(p.adr),
+          roundsPlayed: p.roundsPlayed,
+          teamDamage: p.teamDamage,
           nadeKills: p.nadeKills,
           nadeDeaths: p.nadeDeaths,
           tk: p.teamkills,
@@ -73,7 +89,7 @@
         }, p.combat ? { openingKills: p.combat.openingKills, openingDeaths: p.combat.openingDeaths, trades: p.combat.trades,
           multikills: p.combat.multi, clutchesWon: p.combat.clutchesWon, clutchesPlayed: p.combat.clutchesPlayed } : null,
         p.isPov ? { pov: true } : null)),
-        teamTotal: Object.assign(tot, { kd: round2(tot.kd), hsPercent: tot.hsPercent == null ? null : Math.round(tot.hsPercent) })
+        teamTotal: Object.assign(tot, { kd: round2(tot.kd), adr: round1(tot.adr), hsPercent: tot.hsPercent == null ? null : Math.round(tot.hsPercent) })
       });
     }
     return Object.assign(head, { teams });
@@ -85,6 +101,10 @@
     const incomplete = p => p.scoreIncomplete
       ? approx('the player reconnected and the game sent no scoreboard for one of his sessions - score / assists of that session are missing')
       : p.scoreboardSessions > 1 ? approx('the player reconnected: the scoreboard sessions are summed (the game restarts at 0)') : null;
+    const noRounds = d.rounds && !d.rounds.some(r => r.kind === 'round');
+    const dmgTip = (dmg, team, played) => 'DMG ' + dmg + (played != null ? ' in ' + played + (played === 1 ? ' round' : ' rounds') : '') +
+      (team ? ' · +' + team + ' damage on teammates (not counted)' : '');
+    const adrNa = played => na(played === 0 ? 'no match round played' : noRounds ? 'no rounds in this game mode (ADR needs match rounds)' : 'no match round played');
     const approxStats = p => p.statsSource === 'killfeed'
       ? approx('no scoreboard entry for this player - counted from the kill feed')
       : p.statsSource === 'scoreboard+killfeed'
@@ -114,6 +134,18 @@
       { key: 'assists', label: 'A', render: p => p.assists == null ? na(noMatch ? 'no match round in the demo (warm-up only)' : 'assists only come from the scoreboard') : [String(p.assists), incomplete(p)], total: t => t.assists },
       { key: 'deaths', label: 'D', render: p => [String(p.deaths), approxStats(p)], total: t => t.deaths },
       { key: 'kd', label: 'K/D', sort: kd, title: 'kills / deaths; with 0 deaths K/D = kills', render: p => kd(p) == null ? '' : kd(p).toFixed(2), total: t => t.kd.toFixed(2) },
+      {
+        key: 'damage', label: 'DMG', title: DMG_TITLE, sort: p => (p.damage == null ? -1 : p.damage),
+        render: p => p.damage == null ? na(NO_DAMAGE) : el('span', { title: dmgTip(p.damage, p.teamDamage, p.roundsPlayed) }, String(p.damage)),
+        total: t => t.damage == null ? na(NO_DAMAGE) : el('span', { title: dmgTip(t.damage, t.teamDamage, t.roundsPlayed) }, String(t.damage))
+      },
+      {
+        key: 'adr', label: 'ADR', title: ADR_TITLE + '. Team total: the team\'s DMG / its players\' rounds played', sort: p => (p.adr == null ? -1 : p.adr),
+        render: p => p.damage == null ? na(NO_DAMAGE) : p.adr == null ? adrNa(p.roundsPlayed)
+          : el('span', { title: p.damage + ' damage / ' + p.roundsPlayed + (p.roundsPlayed === 1 ? ' round' : ' rounds') }, p.adr.toFixed(1)),
+        total: t => t.damage == null ? na(NO_DAMAGE) : t.adr == null ? adrNa(t.roundsPlayed)
+          : el('span', { title: t.damage + ' damage / ' + t.roundsPlayed + ' player rounds' }, t.adr.toFixed(1))
+      },
       {
         key: 'headshotPct', label: 'HS %',
         title: 'headshot kills / kills, both counted from the kill feed of this demo (match rounds; no team kills or suicides). The game scoreboard has no headshots.',
@@ -177,7 +209,8 @@
         'Values from the game’s scoreboard as it stood at the match end (reconnected players: sessions summed). ',
         'Click a column header to sort. ', el('span', { class: 'approx' }, '≈'), ' marks values completed from the kill feed. ',
         'HS %, TK, Nade K / D, Open, Trades, 3K+, Clutch, Plants and Defuses are not in the game’s scoreboard - they are counted from the kill feed and the bomb messages of this demo (only the recorded rounds; ',
-        'team kills only while a match round is live, not in warm-up, pauses or the knife round).'),
+        'team kills only while a match round is live, not in warm-up, pauses or the knife round). ',
+        'DMG and ADR: bullet damage only, from the CODTV data of a CoD4X server demo - n/a in other demos.'),
       sortableTable(columns, groups, { sortKey: 'score', asc: false, cls: 'scoreboard', rowClass: p => (p.isPov ? 'pov ' : '') })
     );
   }

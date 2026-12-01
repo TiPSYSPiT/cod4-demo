@@ -4,7 +4,9 @@
  * a team alive against one or more enemies; won when the team wins the round). Only match rounds, only
  * kills while the round is live (up to its decision), with the scoreboard rule for credit (kdRule). The
  * players of a round are the team members the demo shows in it (a position in the round) - a player never
- * sent to the POV in a round is not counted there. */
+ * sent to the POV in a round is not counted there.
+ * Damage (damage()): the rounds a player played, his damage and ADR - from the CODTV bullet hits only
+ * (codtvDamage: a CoD4X server's demo; no other demo has damage values). */
 C4.define('combat', function (C4) {
   'use strict';
   const TRADE_MS = 5000;
@@ -24,11 +26,60 @@ C4.define('combat', function (C4) {
     return out;
   }
 
+  /** The Scoreboard's DMG and ADR, per player: p.roundsPlayed, p.damage, p.adr, p.teamDamage.
+   *   roundsPlayed  the match rounds the player was on a team (allies / axis) when the round went live (after its
+   *                 strat time) - a late join counts from his first full round, a team switch on both sides, a
+   *                 player who left before a round not for it; null without round logic (deathmatch and the like)
+   *   damage        the raw damage of his bullet hits on enemies while a match round was live, up to its decision -
+   *                 the value the server recorded (after the mod's scaling, overkill included: not capped at the
+   *                 victim's health); null when the demo has no damage data. Grenades, melee, falls and the bomb are
+   *                 not in the data. Without round logic: every live hit
+   *   adr           damage / roundsPlayed (null without either, or with 0 rounds)
+   *   teamDamage    his hits' damage on teammates (friendly fire on), not in damage
+   *  sideAt(client, t): the side the client is on (1 axis, 2 allies, else none) */
+  function damage(d, sideAt) {
+    const hits = d.codtvDamage || [], has = hits.length > 0;
+    const matchRounds = d.rounds.filter(live);
+    const roundLogic = matchRounds.length > 0;
+    const per = new Map(d.players.map(p => [p.client, { rounds: 0, damage: 0, team: 0 }]));
+    if (roundLogic && sideAt) {
+      for (const r of matchRounds) {
+        const at = r.start != null ? r.start : r.segStart;
+        for (const p of d.players) { const s = sideAt(p.client, at); if (s === 1 || s === 2) per.get(p.client).rounds++; }
+      }
+    }
+    // the hits that count: while a match round is live, up to its decision (as the kills: combat, kdRule) - without
+    // round logic every hit of the live phase
+    const counts = h => {
+      if (!roundLogic) return true;
+      const ri = C4.events.roundAt(d.rounds, h.t);
+      if (ri < 0) return false;
+      const r = d.rounds[ri];
+      if (!live(r)) return false;
+      const from = r.start != null ? r.start : r.segStart, until = r.end != null ? r.end : r.segEnd;
+      return h.t >= from && h.t <= until;
+    };
+    for (const h of hits) {
+      const s = per.get(h.shooter);
+      if (!s || h.shooter === h.victim || !counts(h)) continue;
+      if (h.team) s.team += h.damage; else s.damage += h.damage;
+    }
+    for (const p of d.players) {
+      const s = per.get(p.client);
+      p.roundsPlayed = roundLogic ? s.rounds : null;
+      p.damage = has ? s.damage : null;
+      p.teamDamage = has ? s.team : null;
+      p.adr = has && p.roundsPlayed ? p.damage / p.roundsPlayed : null;
+    }
+  }
+
   /** sets r.combat {opening (kill index), trades [kill index], multikills [{client, kills}], clutches
    *  [{client, team, vs, t, won}]} on the match rounds, p.combat {openingKills, openingDeaths, trades,
    *  tradedDeaths, multi {2..5}, clutchesWon, clutchesPlayed, clutches [{round, vs, won}]} on the players
-   *  and k.opening / k.tradeOf / k.tradedBy on the kills */
-  function analyze(d) {
+   *  and k.opening / k.tradeOf / k.tradedBy on the kills; the damage (damage(): p.roundsPlayed, p.damage, p.adr,
+   *  p.teamDamage). ctx.sideAt: the client's side at a time (build.js teams.rawSideAt) */
+  function analyze(d, ctx = {}) {
+    damage(d, ctx.sideAt);
     const kdRule = C4.build.kdRule;
     const stats = new Map(d.players.map(p => [p.client, { openingKills: 0, openingDeaths: 0, trades: 0, tradedDeaths: 0,
       multi: { 2: 0, 3: 0, 4: 0, 5: 0 }, clutchesWon: 0, clutchesPlayed: 0, clutches: [] }]));
@@ -100,5 +151,5 @@ C4.define('combat', function (C4) {
     for (const p of d.players) p.combat = stats.get(p.client);
   }
 
-  C4.combat = { analyze, TRADE_MS };
+  C4.combat = { analyze, damage, TRADE_MS };
 });

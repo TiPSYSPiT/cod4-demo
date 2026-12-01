@@ -267,7 +267,8 @@ C4.define('povDamage', function (C4) {
     const hpLeft = codtvHealthLeft(ctx.codtvHits || [], kills);
     let codtvDealt = 0, codtvCapped = 0, codtvCount = 0;
     for (const h of ctx.codtvHits || []) {
-      if (h.shooter !== pov || !counted(h.t)) continue;
+      // (hits on teammates are not damage dealt - the Scoreboard's DMG, combat.js damage: the same rule)
+      if (h.shooter !== pov || h.team || !counted(h.t)) continue;
       const { b } = bucketAt(h.t), capped = Math.min(h.damage, hpLeft.get(h));
       if (b.damageDealt == null) { b.damageDealt = 0; b.damageDealtCapped = 0; }
       b.damageDealt += h.damage;

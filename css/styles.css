@@ -602,13 +602,18 @@ table.data tr.pov td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 /* scoreboard column widths: one table for both teams, so the columns of both teams and of the total
    rows line up. The player name has a fixed width; the statistics columns share the rest equally.
    Below min-width the table scrolls sideways. */
-table.data.scoreboard { --player-col-width: 15rem; --clan-col-width: 6.5rem; table-layout: fixed; min-width: 62rem; }
+/* (Player 11.5rem, Clan 5.5rem and 4px cell padding: 18 statistics columns of 55px at a 1280px window - every value whole,
+   no horizontal scroll; the tooltip of every header has its full name and definition) */
+table.data.scoreboard { --player-col-width: 11.5rem; --clan-col-width: 5.5rem; table-layout: fixed; min-width: 62rem; }
 table.data.scoreboard col.col-player { width: var(--player-col-width); }
 table.data.scoreboard col.col-clan { width: var(--clan-col-width); }
-table.data.scoreboard th.col-stat, table.data.scoreboard td.col-stat { padding-left: 8px; padding-right: 8px; text-align: right; }
+table.data.scoreboard th.col-stat, table.data.scoreboard td.col-stat { padding-left: 4px; padding-right: 4px; text-align: right; }
+/* (the last header, "Defuses", is the one wider than its column at 1280px: it ends in "…" instead of pushing the table sideways -
+   the others fit, using their cell's padding) */
+table.data.scoreboard th.col-stat:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.data.scoreboard .col-clan, table.data.scoreboard .col-player { overflow: hidden; text-overflow: ellipsis; }
 /* sort arrow of a statistics column: in the space reserved on the left, so the right-aligned header keeps its place */
-table.data.scoreboard th.col-stat.sorted::after { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); content: "\25BE"; }
+table.data.scoreboard th.col-stat.sorted::after { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); content: "\25BE"; }
 table.data.scoreboard th.col-stat.sorted.asc::after { content: "\25B4"; }
 table.data.scoreboard tbody tr.team-head ~ tr.team-head td { border-top: 14px solid var(--bg); }
 /* the Scoreboard tab: on the page's background, no dark fills of its own (the sticky head stays opaque to cover the rows under it) */

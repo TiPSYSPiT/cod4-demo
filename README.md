@@ -80,6 +80,17 @@ round). The scoreboard has the columns *Open* (won - lost), *Trades*, *3K+* (hov
 (won / played) and the JSON download carries them; a round's card lists first blood, 3K+ and the clutches, its
 kills are marked *First blood* / *Trade*. A player the demo never shows in a round is not counted there.
 
+**Damage: DMG and ADR** (`combat.js` damage, the scoreboard's columns after K/D, the JSON download and the export:
+`damage`, `adr`, `roundsPlayed`, `teamDamage`, also in the team totals): only a CoD4X server demo with CODTV data has damage
+values - its bullet hits carry the damage, the body part and the victim (`codtvDamage`); every other demo shows *n/a*.
+DMG is the raw damage of a player's bullet hits on enemies while a match round was live (up to its decision), as the server
+recorded it: after the mod's scaling (Promod x1.4), overkill included - not capped at the victim's health, which the demo
+cannot reconstruct exactly (grenades, falls and regeneration are not in the data). Grenades, melee, falls and the bomb are
+not in the data; hits on teammates are not counted (the cell's tooltip shows them). ADR = DMG / the match rounds the player
+played: those he was on a team (axis / allies) when the round went live - a late join counts from his first full round, a
+player who left not for the rounds after. Without round logic (deathmatch) ADR is *n/a*. Team total: DMG summed, ADR = the
+team's DMG / its players' rounds played. The POV damage export (`povDamage.damageDealt`) follows the same rule.
+
 **Weapons tab**: the numbers of every weapon of the demo from its weapon file (`maps3d/_characters/viewmodels.json`;
 for a Promod server Promod's own files): damage and falloff (`Bullet_CalcDamageRange`), the hit locations'
 multipliers, hits to kill (head / torso / leg), RPM, clip / ammo, reload, ADS time and zoom, move speed, and how the

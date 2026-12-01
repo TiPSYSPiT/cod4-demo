@@ -453,9 +453,10 @@ C4.define('build', function (C4) {
       const t = rel(r[0]), w = weaponName(PARM_WEAPON.has(r[2]) ? r[3] : r[4], t);
       return { t, client: r[1], event: r[2], weapon: w, label: w ? W.label(w) : null };
     }).filter(e => e.t >= mapWindow.start && e.t < mapWindow.end);
+    // (team: shooter and victim on the same side at the hit - the team kill's rule; friendly fire on: the hit is in the demo)
     const codtvHits = (col.codtvHits || []).map(h => {
-      const t = rel(h.t);
-      return Object.assign({}, h, { t, weapon: weaponName(h.weapon, t) });
+      const t = rel(h.t), aSide = teams.rawSideAt(h.shooter, t);
+      return Object.assign({}, h, { t, weapon: weaponName(h.weapon, t), team: (aSide === 1 || aSide === 2) && aSide === teams.rawSideAt(h.victim, t) });
     }).filter(h => h.t >= mapWindow.start && h.t < mapWindow.end);
     const events = C4.events.buildEvents({ weapItems, commands, rounds, kills, slotEvents: col.slotEvents.map(s => ({ t: rel(s.t) - (s.t === col.firstTime ? 1 : 0), client: s.client, kind: s.kind })), resolver, povClient, playerName, endTime, status, halftimes: R.halftimes, halftimeFromSound: R.halftimeFromSound, phaseAt, bomb: R.bomb, codtvHits });
     const leftAt = new Map(), joinedAt = new Map();
@@ -917,8 +918,8 @@ C4.define('build', function (C4) {
       // weapon a player holds (positions[].weapon) at time t; weapon indices are per map load
       weaponLists
     };
-    // round combat statistics: opening duels, trades, multikills, clutches (combat.js)
-    C4.combat.analyze(data);
+    // round combat statistics: opening duels, trades, multikills, clutches; rounds played, damage, ADR (combat.js)
+    C4.combat.analyze(data, { sideAt: teams.rawSideAt });
     // 3D viewer: the positions as the views replay them - after every analysis module has read them as snapshot rows
     finishPositions(positions, kept, col.archive, t0, mapWindow.start, mapWindow.end - 1);
     return data;
