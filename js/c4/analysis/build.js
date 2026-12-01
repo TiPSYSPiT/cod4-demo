@@ -920,6 +920,8 @@ C4.define('build', function (C4) {
     };
     // round combat statistics: opening duels, trades, multikills, clutches; rounds played, damage, ADR (combat.js)
     C4.combat.analyze(data, { sideAt: teams.rawSideAt });
+    // the Hits tab: every bullet hit's place on the body and the shooter's aim offset, the near misses (hits.js)
+    if (C4.hits) C4.hits.analyze(data, { sideAt: teams.rawSideAt, weaponName });
     // 3D viewer: the positions as the views replay them - after every analysis module has read them as snapshot rows
     finishPositions(positions, kept, col.archive, t0, mapWindow.start, mapWindow.end - 1);
     return data;

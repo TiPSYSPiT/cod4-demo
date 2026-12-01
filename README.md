@@ -91,6 +91,21 @@ played: those he was on a team (axis / allies) when the round went live - a late
 player who left not for the rounds after. Without round logic (deathmatch) ADR is *n/a*. Team total: DMG summed, ADR = the
 team's DMG / its players' rounds played. The POV damage export (`povDamage.damageDealt`) follows the same rule.
 
+**Hits tab** (`js/c4/analysis/hits.js`, `js/c4/ui/hits.js`; `DemoData.hits` in the export): the *aim offset* - at each
+hit the angle between the shooter's crosshair and the victim's head or chest (toggle), a polar chart with rings at 2°, 5°
+and 10° - and the *hit distribution* - every hit on the game's player model (`body_mp_usmc_assault` + head, front and back)
+and the groups HEAD (head and helmet, the game's headshot), NECK, CHEST (upper torso), STOMACH (lower torso), ARMS (with
+the hands), LEGS (with the feet); filters: player, team, weapon, round. The data: a CODTV demo's hits carry the exact hit
+location; any other demo carries the server's own event for a player hit (sent to every client but the victim - the hits
+the recorder's view received, about three quarters of the kill shots): the exact impact point, the shooter, an exact head
+flag and the kill flag. The victim is the nearest player, placed where the server traced him (lag compensation: rewound by
+the shooter's lag, found from his hits); the hit location (≈ apart from HEAD) is the engine's own rule - the bullet's ray
+against the model's hit boxes (`partClassification`, the rifle priority map) in the stance's aiming pose: checked against
+the CODTV demo's exact locations, 76 % land in the right group. The view angles are known to ~0.1°; the offsets of hits
+scatter about 1° (the weapon's spread, 20 Hz view angles, lag). Near misses (≈, faint): shots with an enemy within 6° of the
+crosshair and no hit - no line-of-sight test. The figure and the hit-box data are made from the game's model by
+`py tools/hits/make_hitfigure.py` (`assets/hits/figure.png`, `js/c4/analysis/hitfigure.js`).
+
 **Weapons tab**: the numbers of every weapon of the demo from its weapon file (`maps3d/_characters/viewmodels.json`;
 for a Promod server Promod's own files): damage and falloff (`Bullet_CalcDamageRange`), the hit locations'
 multipliers, hits to kill (head / torso / leg), RPM, clip / ammo, reload, ADS time and zoom, move speed, and how the
@@ -1187,6 +1202,9 @@ js/app/retry.js          loading with retries (a request the browser or the serv
 js/app/infoHint.js       the hints over a view: the technical details, the controls hint
 js/app/loadSteps.js      a demo's load steps with their times (the progress area, then a panel over the view)
 js/app/fps.js            the FPS counter (Layers popover, Viewer)
+js/c4/analysis/hits.js   the Hits tab's data: hit locations on the engine's hit boxes, aim offsets, near misses
+js/c4/analysis/hitfigure.js  (generated: tools/hits/make_hitfigure.py) the player figure's hit boxes per stance
+js/c4/ui/hits.js         the Hits tab: aim offset chart, hit distribution on the player figure
 js/app/scoresOverlay.js  the game's scoreboard while Tab is held
 js/view2d/view2d.js      2D view
 js/view3d/               view3d (scene, loop, Camera / Display / Graphics popovers), graphics

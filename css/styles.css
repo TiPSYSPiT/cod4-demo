@@ -621,6 +621,38 @@ table.data.scoreboard tbody tr.team-head ~ tr.team-head td { border-top: 14px so
 table.data.scoreboard th { background: var(--bg); }
 table.data.scoreboard tr.team-head td { background: none; }
 table.data.scoreboard tbody tr.team-head:hover td { background: var(--hover); }
+/* the Hits tab (js/c4/ui/hits.js): the aim offset and the hit distribution side by side, one filter bar */
+:root { --hit-blue: #4a8cff; --hit-yellow: #f5b72a; --hit-red: #ff5a4a; }
+.hits-bar .hits-sel { height: 32px; }
+.hits-bar .hits-sel select { height: 28px; }
+.hits-bar .hits-sw { height: 32px; gap: 8px; }
+.hits-src { font-size: var(--fs-xs); }
+.hits-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.hits-card { background: var(--solid); border: 1px solid var(--line); border-radius: var(--r-l, 12px); padding: 12px 14px; min-width: 0; }
+.hits-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.hits-head h4 { margin: 0; font: 600 var(--fs-xs)/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.hits-card .note { font-size: var(--fs-xs); margin-bottom: 8px; }
+.hits-aim, .hits-dist { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.hits-dist > div:last-child { flex: 1 1 190px; min-width: 190px; }
+.hits-canvas { display: block; }
+.hits-stats { display: grid; gap: 6px; font: 500 var(--fs-xs) var(--mono); min-width: 120px; }
+.hits-stats small { display: block; color: var(--dim); font-family: var(--sans); }
+.hits-stats b { color: var(--text); font-weight: 600; }
+.hits-stats .faint b { color: var(--muted); font-weight: 500; }
+table.hits-groups { border-collapse: collapse; font: 500 var(--fs-s) var(--mono); margin-top: 6px; }
+table.hits-groups td { padding: 4px 10px; }
+table.hits-groups td.g { color: var(--muted); letter-spacing: .06em; }
+table.hits-groups td.g .approx { margin-left: 4px; }
+table.hits-groups td.n { text-align: right; color: var(--text); }
+table.hits-groups td.p { text-align: right; color: var(--muted); }
+table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--line); }
+.hits-gnote { max-width: 260px; margin-top: 10px; }
+.hits-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; color: var(--muted); font-size: var(--fs-xs); }
+.hits-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.hits-legend .dot.hit { background: var(--hit-blue); } .hits-legend .dot.head { background: var(--hit-yellow); }
+.hits-legend .dot.kill { background: var(--hit-red); } .hits-legend .dot.miss { background: var(--hit-blue); opacity: .35; }
+@media (max-width: 1399px) { .hits-cards { grid-template-columns: minmax(0, 1fr); } }
+
 /* badges and markers */
 .badge { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
   background: transparent; color: var(--muted); border: 1px solid var(--line-2); vertical-align: 1px; line-height: 1.4; }
