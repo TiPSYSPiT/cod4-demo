@@ -772,6 +772,8 @@ C4.define('build', function (C4) {
       povDamage, ownKills,
       // CODTV bullet hits recorded in this demo: damage, body part, shooter and victim
       codtvDamage: codtvHits,
+      // CODTV hits without damage (a dying player, a teammate): {t, shooter, victim} - the record's coverage (combat.js, hits.js)
+      codtvZero: (col.codtvZero || []).map(h => ({ t: rel(h.t), shooter: h.shooter, victim: h.victim })).filter(h => h.t >= mapWindow.start && h.t < mapWindow.end),
       // position / state of the bomb over time (S&D, events.js bombTrack) - drawn by the map tab
       bombTrack,
       // fire events seen per client (the POV / followed player: player state ring; others: while in the

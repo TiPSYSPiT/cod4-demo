@@ -2,7 +2,9 @@
  * engine's hit box and the point within it) and the shooter's aim offset to the victim's head and chest at that moment - and
  * the shots that missed with an enemy close to the crosshair ("near misses", ≈).
  *
- * The hits. A CODTV demo (codtvDamage): every hit with its victim and exact hit location. Any other demo: the server's bullet
+ * The hits. A CODTV demo (codtvDamage): its hits with their victim and exact hit location - and, where its record missed a
+ * hit (one server records only the hits around the recording player), the server's own event of that hit (below; no CODTV
+ * record of the shooter at that moment, damage 0 included, and a living player at the impact). Any other demo: the server's bullet
  * event for a player hit (event 41, PlayerCmd_finishPlayerDamage: sent to every client but the victim, so present for every
  * shooter whose hit reaches the recorder's snapshot - fx3d.impacts, surfType 7): the exact impact point, the shooter, an exact
  * head flag (hit location head - not helmet, not neck) and the kill flag; the victim is the player nearest to the impact.
@@ -193,22 +195,26 @@ C4.define('hits', function (C4) {
 
     // ---- the hits
     const codtv = (d.codtvDamage || []).filter(h => h.shooter !== h.victim);
-    const exact = codtv.length > 0;
+    const hasCodtv = codtv.length > 0;
     const raw = [];
-    if (exact) {
-      for (const h of codtv) {
-        const lethal = d.kills.some(k => k.attacker === h.shooter && k.victim === h.victim && Math.abs(k.t - h.t) <= 60);
-        raw.push({ t: h.t, shooter: h.shooter, victim: h.victim, x: h.x, y: h.y, z: h.z, weapon: h.weapon || null, head: h.hitloc === 'head' || h.hitloc === 'helmet',
-          lethal, loc: F.locs.indexOf(h.hitloc) });
-      }
-    } else {
-      for (const r of (d.fx3d && d.fx3d.impacts) || []) {
-        if (r[5] !== 7 || r[8] >= 64) continue;
-        const victim = nearest(r[1], r[2], r[3], r[0], r[8]);
-        if (victim == null) continue;
-        raw.push({ t: r[0], shooter: r[8], victim, x: r[1], y: r[2], z: r[3], weapon: weaponName(r[6], r[0]), head: !!(r[7] & 1), lethal: !!(r[7] & 2), loc: null });
-      }
+    for (const h of codtv) {
+      const lethal = d.kills.some(k => k.attacker === h.shooter && k.victim === h.victim && Math.abs(k.t - h.t) <= 60);
+      raw.push({ t: h.t, shooter: h.shooter, victim: h.victim, x: h.x, y: h.y, z: h.z, weapon: h.weapon || null, head: h.hitloc === 'head' || h.hitloc === 'helmet',
+        lethal, loc: F.locs.indexOf(h.hitloc), exact: true });
     }
+    // the server's own hit events: all of them in a demo without CODTV; with CODTV only those its record has nothing of the
+    // shooter for at that moment (damage 0 included: a hit on a dying player) and that hit a living player
+    const marks = new Map();
+    for (const h of codtv.concat(d.codtvZero || [])) { let a = marks.get(h.shooter); if (!a) marks.set(h.shooter, a = []); a.push(h.t); }
+    const marked = (cl, t) => (marks.get(cl) || []).some(x => Math.abs(x - t) <= 60);
+    const deadAt = (cl, t) => d.kills.some(k => k.victim === cl && k.t < t - 10 && k.t > t - 3000);
+    for (const r of (d.fx3d && d.fx3d.impacts) || []) {
+      if (r[5] !== 7 || r[8] >= 64 || (hasCodtv && marked(r[8], r[0]))) continue;
+      const victim = nearest(r[1], r[2], r[3], r[0], r[8]);
+      if (victim == null || (hasCodtv && deadAt(victim, r[0]))) continue;
+      raw.push({ t: r[0], shooter: r[8], victim, x: r[1], y: r[2], z: r[3], weapon: weaponName(r[6], r[0]), head: !!(r[7] & 1), lethal: !!(r[7] & 2), loc: null, exact: false });
+    }
+    raw.sort((a, b) => a.t - b.t);
     // lag per shooter: the median of the rewinds that bring his hits closest to their victims' body axis
     const best = new Map();
     for (const h of raw) {
@@ -231,7 +237,7 @@ C4.define('hits', function (C4) {
       if (!c) continue;
       const a = aims(s, v);
       hits.push({ t: h.t, shooter: h.shooter, victim: h.victim, team: teamOf.get(h.shooter) || null, round: ri, weapon: h.weapon,
-        loc: F.locs[c.loc], group: GROUPS[LOC_GROUP[c.loc]] || null, exact, head: h.head, lethal: h.lethal,
+        loc: F.locs[c.loc], group: GROUPS[LOC_GROUP[c.loc]] || null, exact: h.exact, head: h.head, lethal: h.lethal,
         stance: v.stance, back: O ? O[0] < 0 : L[0] < 0, bone: boxes(v.stance)[c.box].bone, uvw: c.uvw.map(r2), off: r1(c.dist), ray: c.ray,
         dist: s ? Math.round(Math.hypot(v.x - s.x, v.y - s.y, v.z - s.z)) : null, aimHead: a && a.head, aimChest: a && a.chest });
     }
@@ -273,7 +279,10 @@ C4.define('hits', function (C4) {
     }
     misses.sort((a, b) => a.t - b.t);
     hits.sort((a, b) => a.t - b.t);
-    d.hits = { version: 1, model: F.model, exact, source: exact ? 'codtv' : 'server hit events', lag, groups: GROUPS, hits, misses };
+    // exact: every hit with its exact location (a complete CODTV record); source: where the hits come from
+    const nExact = hits.filter(h => h.exact).length;
+    d.hits = { version: 1, model: F.model, exact: hits.length > 0 && nExact === hits.length, exactHits: nExact,
+      source: !hasCodtv ? 'server hit events' : nExact === hits.length ? 'codtv' : 'codtv + server hit events', lag, groups: GROUPS, hits, misses };
   }
 
   C4.hits = { analyze, classify, target, boxes, GROUPS, LOC_GROUP };

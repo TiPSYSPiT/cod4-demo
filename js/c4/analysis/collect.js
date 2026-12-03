@@ -214,10 +214,13 @@ C4.define('collect', function (C4) {
       /* CODTV: a player hit whose un2 carries the damage. Byte 0 is 1, byte 1 is the hit location,
        * the high 16 bits are the damage, attackerEntityNum is the victim. Only a shot whose start
        * sits next to the shooter (or, through a wall, on the line to the impact) and whose impact sits at
-       * the victim is kept, so a stock demo's leftover un2 is not a hit. A stock server sends no bullet
-       * event for a player hit at all (Bullet_ImpactEffect: no effect on a client) and un2 stays 0.
+       * the victim is kept, so a stock demo's leftover un2 is not a hit. A stock server's own event for a player hit
+       * (PlayerCmd_finishPlayerDamage: surfType flesh, to every client but the victim) leaves un2 at 0.
        * {t, shooter, victim, damage (raw: before the victim's health), hitloc, weapon, x, y, z} */
       codtvHits: [],
+      // CODTV hits with damage 0 (no damage done: a dying player, a teammate): {t, shooter, victim} - they tell that the
+      // server's record has the shot (combat.js / hits.js: a stock hit event without a CODTV record is one it missed)
+      codtvZero: [],
       // lethal flesh impacts of every shooter: {t, shooter, weapon, head} - the weapon of headshot kills
       lethalImpacts: [],
       // per client: times of his shots by source - fire events (entity / player state ring), bullet
@@ -701,6 +704,7 @@ C4.define('collect', function (C4) {
       if ((packed & 0xff) !== 1) return null;
       const loc = (packed >>> 8) & 0xff;
       const damage = (packed >>> 16) & 0xffff;
+      if (damage === 0 && loc <= 18 && (st[E_OTHER] | 0) < 64 && (st[E_ATTACKER] | 0) < 64) c.codtvZero.push({ t, shooter: st[E_OTHER] | 0, victim: st[E_ATTACKER] | 0 });
       if (loc > 18 || damage <= 0 || damage > 1000) return null;
       const shooter = st[E_OTHER] | 0;
       const victim = st[E_ATTACKER] | 0;
