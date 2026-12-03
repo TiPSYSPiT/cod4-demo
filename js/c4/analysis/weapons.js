@@ -337,7 +337,27 @@ C4.define('weapons', function (C4) {
     return lab;
   }
 
+  /** viewmodels.json for the demo's Promod version: a later Promod's weapon files ("promodLayers": its differences from the
+   *  "promod" layer, for the demos' fs_game folders it names - fps_promod_293 / 294: their reserve ammo, the silenced AK-74u's
+   *  clip and ammo name) merged into "promod" -> a table of its own (once per table and layer); the table itself without one */
+  const layered = new WeakMap();
+  function promodTable(table, meta) {
+    const L = table && table.promodLayers, fs = String((meta && meta.fsGame) || '').toLowerCase().replace(/^mods[\/]/, '');
+    const name = L && Object.keys(L).find(k => (L[k].fsGames || []).includes(fs));
+    if (!name) return table;
+    let byName = layered.get(table);
+    if (!byName) layered.set(table, byName = {});
+    if (byName[name]) return byName[name];
+    const base = table.promod || { weapons: {}, ammo: {} }, lay = L[name];
+    // (a null of the layer stays: the field left out, as the "promod" layer's)
+    const over = (a, b) => Object.assign({}, a || {}, b || {});
+    const weapons = Object.assign({}, base.weapons), ammo = Object.assign({}, base.ammo);
+    for (const [n, w] of Object.entries(lay.weapons || {})) weapons[n] = Object.assign({}, weapons[n], { params: over(weapons[n] && weapons[n].params, w.params) });
+    for (const [n, a] of Object.entries(lay.ammo || {})) ammo[n] = over(ammo[n], a);
+    return (byName[name] = Object.assign({}, table, { promod: Object.assign({}, base, { weapons, ammo }), promodLayer: name }));
+  }
+
   C4.weapons = { label, grenadeKind, isFragNade, isFragGrenadeKill, isBombWeapon, isCarWeapon,
     isBombKill, isCarKill, killWeapon, MOD_LABELS: MOD,
-    ICONS, ICON_DIR, KILL_ICON, MOD_ICON, baseWeapon, weaponIcon, killIcons, killText };
+    ICONS, ICON_DIR, KILL_ICON, MOD_ICON, baseWeapon, weaponIcon, killIcons, killText, promodTable };
 });

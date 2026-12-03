@@ -201,7 +201,8 @@ export class View3D {
       const h = shotTracer(this.fx.tracer, this.M, this.t || 0, cl).trace([from.x, from.y, from.z], [to.x, to.y, to.z]);
       return !h || h.player === other;
     };
-    this.characters.viewModels().then(t => { this.hud.table = t; this.needsRender = true; }).catch(() => null);
+    // (with the numbers of the demo's Promod version: C4.weapons.promodTable)
+    this.characters.viewModels().then(t => { this.hud.table = C4.weapons.promodTable(t, this.M.d.meta); this.needsRender = true; }).catch(() => null);
     this.hudCanvas = el('canvas', { class: 'hud-canvas', 'aria-hidden': 'true' });
     this.stage.append(this.hudCanvas);
     this.hudFrame = new HudFrame(this.hudCanvas);       // (the canvas is drawn only when its picture changes: hudFrame.js)

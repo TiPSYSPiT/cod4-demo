@@ -52,7 +52,7 @@
           (location.protocol === 'file:' ? ' when the page is opened as a file - serve the folder over http.' : '.')));
         return;
       }
-      fill(root, app, table);
+      fill(root, app, C4.weapons.promodTable(table, app.data && app.data.meta));      // (the demo's Promod version's numbers)
     });
   }
 

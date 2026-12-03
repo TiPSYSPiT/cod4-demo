@@ -62,21 +62,14 @@ export const PING_HOLD_MS = 0;
 
 /* THE HUD's menu items: their rects in the 640 x 480 virtual screen with the alignments of ScrPlace (scrPlace.js: 0 sub, 1 left /
  * top, 2 centre, 3 right / bottom, 4 fullscreen ...), as the game places them at run time - an item's rect plus its menu's
- * origin (Item_SetScreenCoords, ui_utils.cpp:266; a menu's "exp rect Y" replaces that origin, ui_shared.cpp:4704).
- * Source: the Promod the demos' servers ran - its ui_mp/hud.menu as compiled into the demos' mod.ff (C:\Claude\cod4-promod
- * \source\ui_mp\hud.menu, the line of each item below; the decompiled rects already hold the menu's origin). The compass is the
- * stock one's (common_mp.ff ui_mp/compass_old.menu: MINIMAP_X_MP 4, Y 7, W / H 102, COMPASS_SIZE_MP 125, origin 2 11) - the
- * same numbers. [x, y, w, h, horzAlign, vertAlign] */
+ * origin (Item_SetScreenCoords, ui_utils.cpp:266; a menu's "exp rect Y" replaces that origin, ui_shared.cpp:4704; an item's
+ * "origin" is added at load). [x, y, w, h, horzAlign, vertAlign]
+ * Source: the Promods the demos' servers ran - promod_x V2.76 (C:\Claude\cod4-promod_x\ui_mp\hud.menu) and FPSChallenge Promod
+ * 2.85 .. 2.94 (C:\Claude\cod4-promod-master\ui_mp\hud.menu, V2.94: the line of each item below). The two agree on every item
+ * but the compass' origin / the round timer (LAYOUTS below). (The fps_promod_291 release - C:\Claude\cod4-promod - no demo ran.) */
 const L = 1, C = 2, R = 3, T = 1, B = 3;
 export const MENU = Object.freeze({
-  // compass_old (170): visible when !inkillcam && !flashbanged && !ui_active && !scoped && (!ui_hud_hardcore || g_compassShowEnemies)
-  compass: {
-    back: [-8, 12, 125, 125, L, T],             // minimapBG (179)            CG_PLAYER_COMPASS_BACK                minimap_background
-    tickerBorder: [6, 3, 102, 14, L, T],        // minimapTickerBorder (191)  CG_PLAYER_COMPASS_BACK                minimap_tickertape_background
-    ticker: [6, 6, 102, 9, L, T],               // minimapTicker (203)        CG_PLAYER_COMPASS_TICKERTAPE_NO_OBJ   minimap_tickertape_mp
-    map: [6, 18, 102, 102, L, T],               // mini_map (215) + the pointers, friendlies, enemies, player on the same rect
-  },
-  // weaponinfo (857, menu 0 -10 right / bottom): visible when !inkillcam && !ammoCounterHide && !flashbanged && !ui_active &&
+  // weaponinfo (V2.94: 916, menu 0 -10 right / bottom; WEAPINFO_X -4, Y -36): visible when !inkillcam && !ammoCounterHide && !flashbanged && !ui_active &&
   // !ui_hud_hardcore && team != spectator && !spectatingclient
   weapon: {
     ammo: [-69, -13, 57, 0, R, B],              // ammotext (866)   CG_PLAYER_AMMO_VALUE: clip "%2i" at x, reserve "%3i" right at x + w,
@@ -89,27 +82,53 @@ export const MENU = Object.freeze({
     name: [-44, -32, 1, 1, R, B],               // weapname (955)   CG_PLAYER_WEAPON_NAME: right-aligned at x + w - 28, 0.375 shadowed, 1 1 1 0.75
   },
   ammoScale: 0.375, ammoAlpha: 1, iconAlpha: 0.65, countAlpha: 0.75, nameAlpha: 0.75,
-  // scorebars (437, menu 4 2 fullscreen with "exp rect Y (0 - 10)": its items 12 units higher than printed) - the round timer
-  // and the bomb's icon, without Promod's mini-scorebar (cg_voiceIconSize 0, the default): visible when !inkillcam && !ui_active
-  // && !ui_hud_hardcore
-  timer: [10, -13, 1, 1, L, B],                 // (815 .. 838) secondsascountdown(timeleft()), 0.35 shadowed more: white 0.75 from 60 s,
-                                                //   1 0.75 0 0.75 from 30 s, under 30 s or with the bomb planted 1 0.5 0 1 + "." + a tenth
-  bombIcon: [9, -57, 48, 48, L, B],             // (805) hud_suitcase_bomb 1 1 1 0.25 while ui_bomb_timer
+  // scorebars: the round timer (secondsascountdown(timeleft()), 0.35 shadowed more: white 0.75 from 60 s, 1 0.75 0 0.75 from 30 s,
+  // under 30 s or with the bomb planted 1 0.5 0 1 + "." + a tenth) and the bomb's icon (hud_suitcase_bomb 1 1 1 0.25 while
+  // ui_bomb_timer) without Promod's mini-scorebar (cg_voiceIconSize 0, the default) - their places: LAYOUTS
   timerScale: 0.35,
-  // amitalking (969, menu 0 45 right / bottom): the alive counts the server sets (self_alive / opposing_alive), centred, 0.48 shadowed;
+  // amitalking (V2.94: 1011, menu 0 45 right / bottom): the alive counts the server sets (self_alive / opposing_alive), centred, 0.48 shadowed;
   // visible when hud_enable && !ui_hud_hardcore && !ui_active && team allies / axis
   aliveSelf: [-60, -62, 1, 1, R, B],            //   0.73 0.99 0.73 1
   aliveEnemy: [-29, -62, 1, 1, R, B],           //   1 0.66 0.66 1
   aliveScale: 0.48,
-  // the hints under the screen's centre, 0.375 shadowed: mantlehint (80) 0 105 40 40, cursorhints (102) 0 60 40 40, both hidden
-  // while spectating; invalidcmdhint (124) 0 -150, UI_FONT_NORMAL
+  // the hints under the screen's centre, 0.375 shadowed: mantlehint (V2.94: 159) 0 105 40 40, cursorhints (178) 0 60 40 40, both
+  // hidden while spectating; invalidcmdhint (197) 0 -150, UI_FONT_NORMAL
   mantle: [0, 105, 40, 40, C, C],
   cursor: [0, 60, 40, 40, C, C],
   invalidCmd: [0, -150, 0, 0, C, C],
   hintScale: 0.375,
-  // centerobituary (1384): "exp rect Y (180 + ...)" -> 0 180 centre / centre, TEXTSIZE_DEFAULT 0.4583, cg_centertime 5 s
+  // centerobituary (V2.94: 1124): "exp rect Y (180 + ...)" -> 0 180 centre / centre, TEXTSIZE_DEFAULT 0.4583, cg_centertime 5 s
   centerObituary: [0, 180, 0, 0, C, C],
+  // the health bar of FPSChallenge Promod 2.94 ("low health" menu, fullscreen; V2.94: 111 .. 154) - drawn only with the player's
+  // cg_drawHealth (Promod's option, off by default; the demo has it when the server set it): 4:3 / wider screens (wideScreen)
+  healthBar: { back: [258, 466, 124, 6, 4, 4], bar: [259, 467, 122, 4, 4, 4], backWide: [274, 466, 93, 6, 4, 4], barWide: [275, 467, 91, 4, 4, 4],
+    backColor: [0.7, 0.7, 0.7], barColor: [0.7, 0.4, 0] },
 });
+
+/* The items that differ between the Promods: the compass' origin (its items: MINIMAP_X_MP 4, Y 7, W / H 102, COMPASS_SIZE_MP 125
+ * plus the origin) and the scorebars menu's "exp rect Y" (the round timer's item 0 -3 and the bomb icon's 0 -53, menu x 4) */
+const compassAt = (ox, oy) => ({
+  back: [4 - 14 + ox, 7 - 6 + oy, 125, 125, L, T],     // minimapBG            CG_PLAYER_COMPASS_BACK                minimap_background
+  tickerBorder: [4 + ox, 7 - 15 + oy, 102, 14, L, T],  // minimapTickerBorder  CG_PLAYER_COMPASS_BACK                minimap_tickertape_background
+  ticker: [4 + ox, 7 - 12 + oy, 102, 9, L, T],         // minimapTicker        CG_PLAYER_COMPASS_TICKERTAPE_NO_OBJ   minimap_tickertape_mp
+  map: [4 + ox, 7 + oy, 102, 102, L, T],               // mini_map + the pointers, friendlies, enemies, player on the same rect
+});
+export const LAYOUTS = Object.freeze({
+  // promod_x (V2.76; hud.menu: MINIMAP_ORIGIN 6 6 - 195, scorebars "exp rect Y (BOTTOM_RECT_Y - 16)" - 461, timer 817, bomb 808)
+  promod_x: { compass: compassAt(6, 6), timer: [4, -19, 1, 1, L, B], bombIcon: [4, -69, 48, 48, L, B] },
+  // FPSChallenge Promod fps_promod_285 .. 294 (V2.94: MINIMAP_ORIGIN 6 6 - 238, scorebars "- 10" - 504, timer 860, bomb 851;
+  // 2.85 / 2.88: no source - as 2.94, whose menu offset the 2.91 release between them has too)
+  fps: { compass: compassAt(6, 6), timer: [4, -13, 1, 1, L, B], bombIcon: [4, -63, 48, 48, L, B] },
+  // the stock game (common_mp.ff ui_mp/compass_old.menu: origin 2 11; no round timer in its HUD)
+  stock: { compass: compassAt(2, 11), timer: null, bombIcon: null },
+});
+/** the layout of a demo's mod (meta.fsGame / mod / promodVersion) */
+export function hudLayout(meta) {
+  const fs = String((meta && (meta.fsGame || meta.mod)) || '').toLowerCase();
+  if (/promod_x/.test(fs)) return LAYOUTS.promod_x;
+  if (/promod/.test(fs) || (meta && meta.promodVersion)) return LAYOUTS.fps;
+  return LAYOUTS.stock;
+}
 
 /* The colours the HUD draws in (cgame: the client's constants; Promod's dvars: promod/client.gsc use_config,
  * _scoreboard.gsc). STOCK: the game's defaults for a demo from another server. */

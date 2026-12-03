@@ -261,9 +261,11 @@ sway) and the recorder's breath is heard (`weap_sniper_breathin` / `breathout` /
 camera (`EV_EARTHQUAKE`: `CG_ShakeCamera`'s scale, radius and duration).
 
 **The game's HUD** (Display: *Game HUD*, on; `js/view3d/hud.js`, the images and strings by `tools/export/hud_export.py`):
-in first person the HUD of Promod's `ui_mp/hud.menu` - the one compiled into the demos' own `mod.ff` - over the stock client
-code, every item where the engine puts it: its rect in the 640 × 480 virtual screen (`js/view3d/hudConfig.js` `MENU`, with
-the menu's line of each) through one placement, `js/view3d/scrPlace.js`, a copy of the engine's `ScrPlace_ApplyX / Y /
+in first person the HUD of the Promod the demo's server ran - its `ui_mp/hud.menu` (promod_x V2.76: `cod4-promod_x`;
+FPSChallenge Promod 2.85 .. 2.94: `cod4-promod-master`, V2.94; they differ only in the compass' origin and the round timer's
+place - `hudConfig.js` `LAYOUTS`, chosen by the demo's `fs_game`; a stock demo: the stock compass, no timer) - over the stock
+client code, every item where the engine puts it: its rect in the 640 × 480 virtual screen (`js/view3d/hudConfig.js` `MENU`,
+with the menu's line of each) through one placement, `js/view3d/scrPlace.js`, a copy of the engine's `ScrPlace_ApplyX / Y /
 Rect` (`client/screen_placement.cpp`): the scale `min(h × 4/3, w) / 640` across and `h / 480` down - square on any screen at
 least as wide as 4:3 - and the alignments left / centre / right / top / bottom / fullscreen / sub-screen / no-scale /
 centre-of-the-safe-area. The viewer's own controls (rail, score, drawer, the playback bar) are the engine's *safe area*: the
@@ -301,7 +303,9 @@ nothing of it (the HUD of both presets is the same picture, pixel for pixel - `f
   Ready, his kills in the ready-up - from the server's `self_ready` / `waiting_on` / `self_kills`);
 - **"Following"** and the player's name at the top while the recorder watches a teammate (`CG_DrawFollow`; the English
   string is "SPECTATING").
-The ammo, hints and the server's elements exist only for the recorder (the demo's player state); while he watches a teammate
+The recorder's own options the server set (Promod's `setClientDvars`), where the demo has them: FPS Promod's **health bar**
+(`cg_drawhealth`: under the screen's centre, the health just lost in red, shown while hurt and 2 s after) and promod_x's
+"names never fade" (`cg_friendlynamefadeout`). The ammo, hints and the server's elements exist only for the recorder (the demo's player state); while he watches a teammate
 the game hides the ammo and the hints (`spectatingclient()`) - so does the HUD. The text is the game's fonts (the 512 × 1024
 atlas, as sharp as the game's) and strings (English; `STRINGS_EN` in `hud_export.py` only where the zones lack one). The
 **overlays** of the engine, from the recorder's player state: the hit's **red flash** (`CG_DrawFlashDamage`: 500 ms, by the
@@ -314,7 +318,10 @@ frag grenade at rest within its range: its icon - the throw back icon while the 
 from the crosshair, pulsing). The video export draws the HUD into its frames.
 
 **Promod demos** (`mod` / `fs_game` / `promodVersion` name Promod): the numbers and effects of Promod's weapon files
-(`cod4-promod_x/weapons/mp`, exported into `viewmodels.json` as the differences) - no crosshair colours, no muzzle
+(`cod4-promod_x/weapons/mp`, exported into `viewmodels.json` as the differences; for FPSChallenge Promod 2.93 / 2.94 -
+`fs_game` `fps_promod_293` / `294` - with V2.94's own over them, `viewmodels.json` `promodLayers.promod294` from
+`cod4-promod-master`: AK-47 / AK-74u 150 rounds in reserve, M40A3 / R700 20, the silenced AK-74u's 25-round clip and its own
+ammo name - its own reserve; `C4.weapons.promodTable`) - no crosshair colours, no muzzle
 flashes, no ADS sway, the snipers' smaller hip spread, Promod's damage; the 49 effects Promod's fast file replaces by
 empty ones (`cod4-promod_x/fx`: the bullet impacts of the small calibres, the impacts on wood, metal and cloth, the mud
 decals, the car glass - `_fx/common.json` → `promod.emptyFx`) draw nothing; Promod's own sounds (`promod_planted`,

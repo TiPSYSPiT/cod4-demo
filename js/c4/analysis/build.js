@@ -864,7 +864,10 @@ C4.define('build', function (C4) {
         if (i0 != null) bomb.push([-Infinity, i0]);
         for (const x of csChanges) if (x.index === K.CS.SERVERINFO) { const v = info(x.value); if (v != null && (!bomb.length || bomb[bomb.length - 1][1] !== v)) bomb.push([x.t, v]); }
         // (and Promod's ready-up panel: self_ready, waiting_on, self_kills, match_cancelled)
-        o.dvars = { ui_bomb_timer: bomb, self_alive: [], opposing_alive: [], self_ready: [], waiting_on: [], self_kills: [], match_cancelled: [] };
+        // (and the recorder's own options the server set: cg_drawhealth - FPS Promod's health bar -, cg_friendlynamefadeout - promod_x's
+        // "names never fade")
+        o.dvars = { ui_bomb_timer: bomb, self_alive: [], opposing_alive: [], self_ready: [], waiting_on: [], self_kills: [], match_cancelled: [],
+          cg_drawhealth: [], cg_friendlynamefadeout: [] };
         for (const c of commands) if (c.d && c.d.verb === 'v') for (const [k, v] of c.d.dvars) { const a = o.dvars[String(k).toLowerCase()]; if (a && k !== 'ui_bomb_timer') a.push([c.t, v]); }
         o.cmdHints = (col.cmdHints || []).map(([t, cl, ev, parm]) => [rel(t), cl, ev, parm]);
         // the chat the server sent the recorder (CG_ServerCommand "h" all, "i" team): [t, text] - the HUD's chat lines

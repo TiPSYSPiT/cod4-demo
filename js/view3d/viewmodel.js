@@ -139,13 +139,14 @@ export class ViewModel {
 
   /** the view model entry of a demo weapon name (m4_mp, gl_m16_mp, ...) or null */
   entry(name) {
-    const W = this.table && this.table.weapons;
+    // (the numbers of the demo's Promod version: C4.weapons.promodTable - the same object for the same demo)
+    const T = this.M ? C4.weapons.promodTable(this.table, this.M.d.meta) : this.table, W = T && T.weapons;
     if (!W || !name) return null;
     const n = String(name).toLowerCase();
     const key = W[n] ? n : W[n + '_mp'] ? n + '_mp' : W[n.replace(/_mp$/, '')] ? n.replace(/_mp$/, '') : null;
     if (!key) return null;
     // a Promod demo: the Promod weapon file's numbers over the stock ones (merged once per weapon)
-    const pm = this.promod && this.table.promod && this.table.promod.weapons[key];
+    const pm = this.promod && T.promod && T.promod.weapons[key];
     if (!pm) return W[key];
     if (!this.merged.has(key)) {
       const params = Object.assign({}, W[key].params);

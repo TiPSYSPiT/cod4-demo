@@ -22,7 +22,7 @@ import { isPromod } from './viewmodel.js';
 import { configStrings, loadHudText } from './hudtext.js';
 import { fetchJSON } from './data.js';
 import { loadImage } from '../app/retry.js';
-import { DVARS, PING_HOLD_MS, MENU, COLORS, CLIENT, OVERHEAD, OVERLAYS, READY_UP, CHAT, FOLLOW } from './hudConfig.js';
+import { DVARS, PING_HOLD_MS, MENU, COLORS, CLIENT, OVERHEAD, OVERLAYS, READY_UP, CHAT, FOLLOW, hudLayout } from './hudConfig.js';
 import { AmmoBook } from './ammo.js';
 
 const BASE = 'maps3d/';
@@ -71,6 +71,7 @@ export class GameHud {
     this.promod = isPromod(M);           // (a Promod server: its weapon files' names and numbers, its client dvars and colours)
     this.client = CLIENT[this.promod ? 'promod' : 'stock'];
     this.colors = COLORS[this.promod ? 'promod' : 'stock'];
+    this.layout = hudLayout(M.d.meta);  // (the compass and the round timer of the demo's Promod - hudConfig.js LAYOUTS)
     this.pov = M.d.meta ? M.d.meta.povClient : null;          // (the recording client: his player state is "not spectating")
     this.enabled = true;
     this.images = new Map();
@@ -272,7 +273,7 @@ export class GameHud {
     if (row >= 0 && this.txt) this.drawChat(S);
     if (row >= 0) { this.drawHitMarker(S); this.drawElems(S, 0); }
     // Menu_PaintAll: hud.menu's menus in their order
-    if (row >= 0) this.drawLowHealth(S);
+    if (row >= 0) { this.drawLowHealth(S); if (S.alive && !S.flashed && !S.spectating) this.drawHealthBar(S); }
     if (row >= 0 && S.alive && !S.spectating && this.txt) { this.drawMantle(S); this.drawCursorHint(S); this.drawInvalidCmd(S); }
     if (S.alive) this.drawCompass(S);
     if (row >= 0 && this.txt) this.drawReadyUp(S);
@@ -432,6 +433,38 @@ export class GameHud {
     const a = this.lowHealthAlpha(this.M.d.psHud.client[S.row], S.t, S.row), img = this.img('overlay_low_health');
     if (a > 0.002 && img) this.pic(S, img, 0, 0, 640, 480, 4, 4, a);
   }
+  /** the health bar (FPSChallenge Promod 2.94's "low health" menu; CG_DrawPlayerBarHealth / Back, cgame_mp/cg_newDraw_mp.cpp:1344)
+   *  while the player's cg_drawHealth (recorded) is on: the back, the health's share of the bar (greener under half, redder over),
+   *  the health just lost in red, shrinking 0.0012 a millisecond; shown while hurt and for hud_fade_healthbar (2 s) after, the
+   *  last 0.7 s fading. Its alpha is the fade's (the menu's 0.3 replaced) */
+  drawHealthBar(S) {
+    const H = this.M.d.psHud, dv = H.dvars, on = valueAt(dv && dv.cg_drawhealth, S.t);
+    if (!(parseInt(on, 10) > 0)) return;
+    const cl = H.client[S.row], ratio = i => (H.maxHealth[i] > 0 ? clamp01(H.health[i] / H.maxHealth[i]) : 0), health = ratio(S.row);
+    // (the fade: the last time the player was hurt - CG_CheckHudHealthDisplay keeps it now while under full health)
+    let k = S.row;
+    while (k > 0 && H.client[k] === cl && ratio(k) >= 1 && S.t - H.t[k] < 2000) k--;
+    const hurtAt = ratio(k) < 1 ? (k === S.row ? S.t : H.t[k + 1]) : null;
+    if (hurtAt == null) return;
+    const since = S.t - hurtAt, fade = since >= 2000 ? 0 : Math.min(1, (2000 - since) / 700);
+    if (fade <= 0) return;
+    // (the health lost: from the last drop, the bar's old end coming down 0.0012 a millisecond)
+    let lost = health, j = S.row;
+    while (j > 0 && H.client[j - 1] === cl && S.t - H.t[j] < 1500) {
+      if (ratio(j - 1) > ratio(j)) { lost = Math.max(lost, ratio(j - 1) - 0.0012 * (S.t - H.t[j])); }
+      j--;
+    }
+    const B = MENU.healthBar, wide = S.P.W / S.P.H > 4 / 3 + 0.01, back = wide ? B.backWide : B.back, bar = wide ? B.barWide : B.bar;
+    const fill = (r, c, a) => { const P = S.P, g = S.g; g.save(); g.globalAlpha = clamp01(a); g.fillStyle = 'rgb(' + c.map(v => Math.round(clamp01(v) * 255)).join(',') + ')'; g.fillRect(P.x(r[0], r[4]), P.y(r[1], r[5]), P.w(r[2], r[4]), P.h(r[3], r[5])); g.restore(); };
+    fill(back, B.backColor, fade);
+    if (health > 0) {
+      const c = B.barColor.slice();
+      if (health <= 0.5) c[1] = (health + 0.2) * c[1] + 0.3; else { c[0] *= 2 - 2 * health; c[2] *= 2 - 2 * health; }
+      fill([bar[0], bar[1], bar[2] * health, bar[3], bar[4], bar[5]], c, fade);
+    }
+    if (lost > health) fill([bar[0] + bar[2] * health, bar[1], bar[2] * (lost - health), bar[3], bar[4], bar[5]], [1, 0, 0], fade);
+  }
+
   /** CG_DrawFlashDamage: the last hit's red flash over the whole screen (10 pixels past its edges), 500 ms */
   drawFlashDamage(S) {
     const F = OVERLAYS.flash, cl = this.M.d.psHud.client[S.row], hits = this.damage.get(cl);
@@ -506,7 +539,7 @@ export class GameHud {
     }
   }
 
-  /** the compass (the "compass_old" menu; cg_compass.cpp, cg_compassfriendlies_mp.cpp): the items' rects (hudConfig.js MENU.compass)
+  /** the compass (the "compass_old" menu; cg_compass.cpp, cg_compassfriendlies_mp.cpp): the items' rects (hudConfig.js LAYOUTS: the demo's Promod's)
    *  aligned left / top, their width / height times compassSize (CG_CompassCalcDimensions), placed by ScrPlace. The map turned with
    *  the view (compassRotation), compassMaxRange world units across its height; the friendlies (compassping_friendly_mp, their
    *  firing ping over it), the enemies' firing pings at the place they fired from, the objectives, the player in the centre. The
@@ -514,7 +547,7 @@ export class GameHud {
   drawCompass(S) {
     const M = this.M, D = DVARS, { g, P, t, cl, view } = S, me = M.sampleAt(cl, t);
     if (!me || view.flashed || view.scoped) return;
-    const sx = P.sx, sy = P.sy, R = MENU.compass;
+    const sx = P.sx, sy = P.sy, R = this.layout.compass;
     // (device rect of an item: CG_CompassCalcDimensions, then ScrPlace_ApplyRect)
     const rect = r => Object.assign(P.rect([r[0], r[1], r[2] * D.compassSize, r[3] * D.compassSize, r[4], r[5]]), { vh: r[3] * D.compassSize });
     const back = rect(R.back), border = rect(R.tickerBorder), tape = rect(R.ticker), mr = rect(R.map);
@@ -728,16 +761,16 @@ export class GameHud {
    *  timeleft: the game's end time (config string 11) less the snapshot's time, in whole seconds), white from 60 s, orange from 30 s,
    *  then (or with the bomb planted: ui_bomb_timer) red with a tenth; the bomb's icon while it ticks */
   drawScorebars(S) {
-    const H = this.M.d.psHud, dv = H && H.dvars;
-    if (!H || !H.elems) return;
+    const H = this.M.d.psHud, dv = H && H.dvars, Lt = this.layout;
+    if (!H || !H.elems || !Lt.timer) return;
     const end = parseInt(this.csAt(C4.constants.CS.GAMEENDTIME, S.t), 10) || 0, left = Math.trunc((end - S.now) / 1000);
     const bomb = valueAt(dv && dv.ui_bomb_timer, S.t) === '1';
-    if (bomb) this.pic(S, this.img('hud_suitcase_bomb'), MENU.bombIcon[0], MENU.bombIcon[1], MENU.bombIcon[2], MENU.bombIcon[3], MENU.bombIcon[4], MENU.bombIcon[5], 0.25);
+    if (bomb) this.pic(S, this.img('hud_suitcase_bomb'), Lt.bombIcon[0], Lt.bombIcon[1], Lt.bombIcon[2], Lt.bombIcon[3], Lt.bombIcon[4], Lt.bombIcon[5], 0.25);
     if (!end || left < 0) return;
     const band = bomb || left < 30 ? 2 : left < 60 ? 1 : 0, c = COLORS.timer[band];
     let str = pad(Math.trunc(left / 60), 2) + ':' + String(left % 60).padStart(2, '0');
     if (band === 2) str += '.' + (9 - Math.floor(S.t / 100) % 10);      // (the menu's milliseconds(): the client's clock)
-    const [x, y, , , ha, va] = MENU.timer;
+    const [x, y, , , ha, va] = Lt.timer;
     this.text(S, str, x, y, ha, va, MENU.timerScale, c.slice(0, 3), c[3], 6);
   }
 
@@ -860,6 +893,8 @@ export class GameHud {
     const me = M.player(cl), T = this.txt;
     if (!me || (me.team !== 'A' && me.team !== 'B')) return;
     const m = cam.matrixWorldInverse.elements, Pm = cam.projectionMatrix.elements, eye = cam.position;
+    // (cg_friendlyNameFadeOut: promod_x's option "names never fade" (2147483647) when the demo recorded it, else 1.5 s)
+    const fadeOut = parseInt(valueAt(M.d.psHud && M.d.psHud.dvars && M.d.psHud.dvars.cg_friendlynamefadeout, t), 10) || O.fadeOutMs;
     for (const p of M.d.players) {
       if (p.client === cl || p.team !== me.team) continue;
       const st = this.overhead.get(p.client) || { last: -Infinity };
@@ -875,7 +910,7 @@ export class GameHud {
         seen = depth > 0 && d <= O.maxDist && (!this.sees || this.sees(cl, eye, head, p.client));
       }
       if (seen) st.last = t;
-      const alpha = seen ? 1 : 1 - (t - st.last) / O.fadeOutMs;
+      const alpha = seen ? 1 : 1 - (t - st.last) / fadeOut;
       if (!(alpha > 0.001) || !head) continue;
       const z = head.z + O.headOffset;
       const vx = m[0] * head.x + m[4] * head.y + m[8] * z + m[12], vy = m[1] * head.x + m[5] * head.y + m[9] * z + m[13];
