@@ -206,6 +206,12 @@ export class View3D {
     this.hudCanvas = el('canvas', { class: 'hud-canvas', 'aria-hidden': 'true' });
     this.stage.append(this.hudCanvas);
     this.hudFrame = new HudFrame(this.hudCanvas);       // (the canvas is drawn only when its picture changes: hudFrame.js)
+    // the HUD texts' glow (hudtext.js): a layer of its own over the HUD, added onto the picture (CSS plus-lighter - the game's
+    // additive glow material); shown only while a glow is on it
+    this.hudGlow = el('canvas', { class: 'hud-glow empty', 'aria-hidden': 'true' });
+    this.stage.append(this.hudGlow);
+    this.glowFrame = new HudFrame(this.hudGlow);
+    this.glowShown = false;
     this.setHud(displaySwitch('hud'));
     // the start: the camera of defaults.js (POV: first person without a selected player - the demo's own view, the
     // recorder's eyes or the player they followed then); the viewer's own choice wins
@@ -849,6 +855,8 @@ export class View3D {
     const dpr = this.pagePixelRatio;               // (the HUD at the page's resolution, whatever the 3D picture's render scale)
     this.hudCanvas.width = Math.round(r.width * dpr); this.hudCanvas.height = Math.round(r.height * dpr);
     this.hudFrame.reset();                         // (setting the size emptied the canvas)
+    this.hudGlow.width = this.hudCanvas.width; this.hudGlow.height = this.hudCanvas.height;
+    this.glowFrame.reset();
     this.camera.aspect = r.width / r.height;
     this.camera.updateProjectionMatrix();
     this.needsRender = true;
@@ -1065,8 +1073,13 @@ export class View3D {
     this.panelBlur.render(!this.exporting);
     frameDrawn();                                 // (textures.js: what this frame did not upload is out of sight)
     // the game's HUD (first person): noted, and drawn on the canvas when it differs from the picture there (hudFrame.js)
-    this.drawHud(this.hudFrame.begin(), this.hudCanvas.width, this.hudCanvas.height, hudClient);
+    const glowG = this.glowFrame.begin();
+    this.drawHud(this.hudFrame.begin(), this.hudCanvas.width, this.hudCanvas.height, hudClient, true, glowG);
     this.hudFrame.end();
+    // (the glow layer: shown while something glows on it - more than its clearing was noted, or drawn directly)
+    const glowing = this.glowFrame.direct || this.glowFrame.ops.length > 6;
+    this.glowFrame.end();
+    if (glowing !== this.glowShown) { this.glowShown = glowing; this.hudGlow.classList.toggle('empty', !glowing); }
     if (!this.exporting) {
       this.actors.projectLabels(this.camera, this.w, this.h, hideClient);
       this.actors.projectHitDamage(this.camera, this.w, this.h, this.t || 0,
@@ -1083,8 +1096,9 @@ export class View3D {
    *  own canvas; the video export draws it over its frame). One placement for all of it (scrPlace.js): the whole view, the
    *  viewer's controls as its safe area - the HUD keeps its size, the items at an edge stay clear of them; the export's frame
    *  has none: the game's layout */
-  drawHud(g, w, h, cl, clear = true) {
+  drawHud(g, w, h, cl, clear = true, glowG = null) {
     if (clear) g.clearRect(0, 0, w, h);
+    if (glowG) glowG.clearRect(0, 0, w, h);
     const hud = cl != null && this.hud.enabled, feed = clear && this.killfeedOn && this.feedAssets;      // (the export draws its feed itself)
     if (!hud && !feed) return;
     const ins = clear ? this.uiInsets(w / Math.max(1, this.hudCanvas.clientWidth || w)) : null;
@@ -1093,7 +1107,7 @@ export class View3D {
     if (!hud) { drawFeed(); return; }
     const s = this.M.sampleAt(cl, t);
     const st = this.viewmodel.state;
-    this.hud.draw(g, P, t, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null, drawFeed);
+    this.hud.draw(g, P, t, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null, drawFeed, glowG);
   }
 
   /** the player whose view the HUD's relations go by: the selected one, else the demo's own */

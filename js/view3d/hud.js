@@ -260,12 +260,12 @@ export class GameHud {
 
   /** draw the HUD of client cl at t into the 2D context g, placed by P (scrPlace.js: the whole view, the viewer's controls as the safe
    *  area); view: {yaw, pitch, flashed, scoped} (null: the player is dead); feed(): the kill feed (the game message window), drawn
-   *  in its place among the menus */
-  draw(g, P, t, cl, view, feed = null) {
+   *  in its place among the menus; glowG: the context of the glow layer (hudtext.js draw: the live view's), null: the glow into g */
+  draw(g, P, t, cl, view, feed = null, glowG = null) {
     if (!this.enabled || cl == null) { if (feed) feed(); return; }
     if (this.debug) this.drawn = [];
     const H = this.M.d.psHud, row = this.hudRow(cl, t), E = H && H.elems;
-    const S = { g, P, t, cl, row, view, now: t + (E ? E.t0 : 0), alive: !!view, flashed: !!(view && view.flashed),
+    const S = { g, P, t, cl, row, view, glowG, now: t + (E ? E.t0 : 0), alive: !!view, flashed: !!(view && view.flashed),
       spectating: row >= 0 && this.pov != null && H.client[row] !== this.pov };
     g.save();
     if (row >= 0) this.drawWhiteout(S);                                 // (the flashbang: in the 3D picture, under the HUD)
@@ -1137,7 +1137,7 @@ export class GameHud {
     if (isText) {
       const glow = e['glowColor.rgba'] >>> 24 ? rgba(e['glowColor.rgba']) : null;      // (glowAlpha: the colour's alpha byte)
       const pulse = e.fxBirthTime ? { now, birth: e.fxBirthTime, letter: e.fxLetterTime, decayStart: e.fxDecayStartTime, decayDuration: e.fxDecayDuration } : null;
-      T.draw(g, text, x, y + fontHeight, scale, P.sy, col, color[3], 3, kind, real, NO_TEAMS, { xs, glow, pulse });
+      T.draw(g, text, x, y + fontHeight, scale, P.sy, col, color[3], 3, kind, real, NO_TEAMS, { xs, glow, pulse, glowG: S.glowG });
       return;
     }
     if (e.type !== 6 && e.type !== 11 && e.type !== 12) return;

@@ -195,8 +195,13 @@ class HudText {
   /** a text at a device position (x: the pen, y: the baseline) -> its width (device pixels). scale: virtual, s: device pixels per
    *  virtual unit (the vertical; xs the horizontal's share), color [r, g, b] (^ codes switch it; teams: [^8, ^9]); style 3 shadowed,
    *  6 shadowed more (RB_DrawText: a black copy 1 / 2 screen pixels right and down, with the text's alpha). o: {glow: [r, g, b, a]
-   *  (a hud element's glowColor / glowAlpha), pulse: {now, birth, letter, decayStart, decayDuration}, xs, snap (false: the place
-   *  as given - a hud element's text, DrawHudElemString; else whole pixels as UI_DrawText's)} */
+   *  (a hud element's glowColor / glowAlpha), glowG (the 2D context the glow goes to: the live view's glow layer - a canvas the
+   *  page adds onto the picture, CSS plus-lighter; else g itself), pulse: {now, birth, letter, decayStart, decayDuration}, xs,
+   *  snap (false: the place as given - a hud element's text, DrawHudElemString; else whole pixels as UI_DrawText's)}
+   *  The glow is the game's (DrawText2D's second pass, rb_backend.cpp:1866; the material fonts/gamefonts_pc_glow - the font's own
+   *  image, blend SRCALPHA / ONE: added, it only brightens): after the letters, glowColor x 0.1 at the text's alpha, four copies
+   *  of each glyph 1.75 x 1.125 as large, +-2 glyph pixels off. Added onto the HUD's own transparent canvas it would lay the glow
+   *  colour down as paint - dark boxes over the view -, hence its own layer added onto the finished picture */
   draw(g, str, x, y, scale, s, color, alpha = 1, style = 3, kind = 0, real = scale * s, teams = NO_TEAMS, o = null) {
     if (!str || alpha <= 0) return 0;
     const F = this.fonts, font = F.pick(kind, real), xs = (o && o.xs) || 1, ky = scale * 48 / font.height * s, kx = ky * xs;
@@ -219,18 +224,6 @@ class HudText {
         }
       } else for (const [t, c] of F.runs(line, color, teams)) pieces.push({ text: t, col: c, a: 1, adv: null, centre: 0 });
       let px = x;
-      // the glow first (additive, under the letters): glowColor x 0.1 at the text's alpha, four enlarged copies 2 glyph pixels off
-      if (glow) {
-        g.save();
-        g.globalCompositeOperation = 'lighter';
-        let gx = x;
-        for (const p of pieces) {
-          const r = F.run(font, p.text, kx, ky, glow.slice(0, 3).map(v => v * 0.1), true);
-          if (p.a > 0) for (const [dx, dy] of GLOW_OFFSETS) { g.globalAlpha = clamp01(alpha * p.a); g.drawImage(r.canvas, at(gx + p.centre + r.ox + dx * 2 * kx), at(py + r.oy + dy * 2 * ky)); }
-          gx += p.adv != null ? p.adv : r.adv;
-        }
-        g.restore();
-      }
       for (const p of pieces) {
         const r = F.run(font, p.text, kx, ky, p.col);
         if (p.a > 0) {
@@ -240,6 +233,19 @@ class HudText {
           if (p.a !== 1) g.globalAlpha = clamp01(alpha);
         }
         px += p.adv != null ? p.adv : r.adv;
+      }
+      // the glow, after the letters, added: glowColor x 0.1 at the text's alpha, four enlarged copies 2 glyph pixels off
+      if (glow) {
+        const G = (o && o.glowG) || g;
+        G.save();
+        G.globalCompositeOperation = 'lighter';
+        let gx = x;
+        for (const p of pieces) {
+          const r = F.run(font, p.text, kx, ky, glow.slice(0, 3).map(v => v * 0.1), true);
+          if (p.a > 0) for (const [dx, dy] of GLOW_OFFSETS) { G.globalAlpha = clamp01(alpha * p.a); G.drawImage(r.canvas, at(gx + p.centre + r.ox + dx * 2 * kx), at(py + r.oy + dy * 2 * ky)); }
+          gx += p.adv != null ? p.adv : r.adv;
+        }
+        G.restore();
       }
       total = Math.max(total, px - x);
       py += scale * 48 * s;

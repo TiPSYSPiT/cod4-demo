@@ -282,7 +282,10 @@ nothing of it (the HUD of both presets is the same picture, pixel for pixel - `f
   Promod's strat time and ready-up, the plant / defuse bar, score popups, the **hit marker**: `_damagefeedback.gsc`'s
   `damage_feedback`, its fade, size and place as the server sends them): `GetHudElemInfo`'s fonts (chosen by the size × the
   vertical scale twice, an IW3 quirk), their colours and fades, moves and scale changes, the glow (`glowColor` × 0.1, four
-  enlarged copies added), the **pulse** (`setPulseFX`: typed out with a random letter at the end, decayed letter by letter
+  enlarged copies added after the letters - the game's `fonts/gamefonts_pc_glow`: blend source alpha / one, it only
+  brightens; in the 3D view on its own canvas over the HUD's, added onto the picture by the browser - CSS
+  `mix-blend-mode: plus-lighter`, `screen` where that is missing -, shown only while a text glows; in the video export
+  added into the frame itself), the **pulse** (`setPulseFX`: typed out with a random letter at the end, decayed letter by letter
   with the engine's random numbers - its "decode" characters are drawn as random letters), `^7` back to the element's own
   colour, a `[{+command}]` as the key (the game's default binds - `default_mp_controls.cfg` -, localized: "Space", "G or
   Middle Mouse");
@@ -521,6 +524,7 @@ things follow from that (`js/view3d/props.js`, `hudFrame.js`):
   the calls; when the notes equal those of the picture on the canvas nothing is cleared or drawn, and the browser
   has no new canvas to bring to the screen (the follow camera: four frames of five). Anything that is not certain to
   give the same pixels - a canvas that is drawn on again, text in a font, a value read back - is drawn as before.
+  The glow layer is a second such canvas, hidden (`display: none`) while nothing glows.
 
 Measured (Firefox in a window, frames as fast as they come, mp_strike): first person 83 → 95 fps (frame 11.2 → 9.8 ms),
 follow camera 87 → 100 fps; Chrome: 568,000 → 394,000 triangles per frame, the card's time 8.8 → 8.3 ms.

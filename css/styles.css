@@ -297,6 +297,11 @@ body.loaded main { height: calc(100vh - var(--top-h)); }
 .view-stage { position: absolute; inset: 0; }
 .view-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .view-stage canvas.hud-canvas { pointer-events: none; z-index: 1; }   /* the game's HUD over the 3D view (hud.js) */
+/* the HUD texts' glow (hudtext.js): added onto the finished picture, as the game's glow material (blend SRCALPHA / ONE) -
+   plus-lighter adds the layer's (premultiplied) colours; screen where a browser lacks it. Hidden while nothing glows */
+.view-stage canvas.hud-glow { pointer-events: none; z-index: 2; mix-blend-mode: plus-lighter; }
+@supports not (mix-blend-mode: plus-lighter) { .view-stage canvas.hud-glow { mix-blend-mode: screen; } }
+.view-stage canvas.hud-glow.empty { display: none; }
 /* touch screens: the map views and the timeline take the gestures (pan, pinch, orbit, seek), not the page */
 .view-stage canvas, .timeline, .timeline canvas { touch-action: none; }
 .view-error { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: var(--z-error); max-width: min(640px, 70%); }
