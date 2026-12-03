@@ -715,12 +715,16 @@ export class GameHud {
     const { t, cl, row } = S, book = this.ammo(), a = book && book.at(cl, t), W = MENU.weapon, C = COLORS;
     if (!a) return;
     // (a check's record of the drawn numbers - hud.debug, off by default)
-    if (this.debug) (this.drawn || (this.drawn = [])).push({ ammo: { t, cl, weapon: a.weapon, clip: a.clip, reserve: a.reserve, lowClip: a.lowClip,
+    if (this.debug) (this.drawn || (this.drawn = [])).push({ ammo: { t, cl, weapon: a.weapon, clip: a.clip, reserve: a.reserve, missing: a.missing, lowClip: a.lowClip,
       lowAmmo: a.lowAmmo, offhand: a.offhand.map(o => o.cls + ':' + o.n).join(' ') } });
     if (!this.txt) return;
     const scale = MENU.ammoScale;
-    if (a.weapon && !(a.P && a.P.offhandClass) && (a.clip != null || a.reserve != null)) {
-      const [rx, ry, rw, , ha, va] = W.ammo, clip = a.clip != null ? pad(Math.min(999, a.clip), 2) : null, res = a.reserve != null ? pad(Math.min(999, a.reserve), 3) : null;
+    // (a number the demo does not have - an ammo slot above the 64 the snapshots send, a weapon of unknown slots: "-", not a 0)
+    const miss = a.missing || {};
+    if (a.weapon && !(a.P && a.P.offhandClass) && (a.clip != null || a.reserve != null || miss.clip || miss.reserve)) {
+      const [rx, ry, rw, , ha, va] = W.ammo;
+      const clip = a.clip != null ? pad(Math.min(999, a.clip), 2) : miss.clip ? pad('-', 2) : null;
+      const res = a.reserve != null ? pad(Math.min(999, a.reserve), 3) : miss.reserve ? pad('-', 3) : null;
       const ammoColor = a.lowAmmo ? C.low : WHITE;
       const flash = a.lowClip ? 1 - (t % CLIP_FLASH_MS) / CLIP_FLASH_MS : 0;
       if (clip != null && res != null) {

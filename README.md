@@ -296,7 +296,11 @@ nothing of it (the HUD of both presets is the same picture, pixel for pixel - `f
   sites, the bomb, its carrier); Promod's **round timer** (`secondsascountdown(timeleft())` from the game's end time:
   white, orange under 60 s, red with a tenth under 30 s or while the bomb ticks) and the bomb's icon;
 - the **ammo**: clip `%2i`, reserve `%3i`, `|` between (`CG_DrawPlayerAmmoValue`: the reserve red when low, a low clip
-  flashing red every 800 ms), the grenades' icons and counts (an empty one's count red), the **weapon's name** for 1.8 s after
+  flashing red every 800 ms) from the player state's ammo / clip slots - a weapon's slot is the n-th distinct ammo / clip name
+  in the weapon list's order, the names byte for byte as the game loads them (not trimmed: Promod's silenced Beretta has
+  "9 × 19 mm " with a trailing space, a pool of its own, so every later pool - the Desert Eagle's too - is one slot further;
+  some Promod builds lack the space, and per demo its own reloads and shots pick the names as written or trimmed,
+  `js/view3d/ammo.js`); a number the demo does not have (an ammo slot above the 64 a snapshot sends) is drawn "-", not 0; the grenades' icons and counts (an empty one's count red), the **weapon's name** for 1.8 s after
   a selection (its last 0.7 s fading); Promod's **alive counts** (`self_alive` / `opposing_alive`, green and red);
 - "You killed" / "Killed by" 180 under the centre, the kill feed lower left (obituaries, bomb messages), the bold messages
   over the centre; the foreground elements last;
@@ -1415,9 +1419,13 @@ node tools/audit/demo_audit.mjs
 node tools/audit/ammo_audit.mjs
 ```
 
-The first-person HUD's ammo (`js/view3d/ammo.js`) over every demo: per snapshot of the recording player the clip never over
-the clip size, every drop of the clip a shot, every reload taken from the reserve, valid numbers right after a switch; each
-violation with time and weapon (`tools/audit/out/ammo_audit.json`).
+The first-person HUD's ammo (`js/view3d/ammo.js`) over every demo in `demos/` and its subfolders, with the weapon table the HUD
+uses (Promod's layers): per snapshot of the recording player the clip never over the clip size, every drop of the clip a shot
+(one at a reload's start counted apart: the server's), every reload taken from the reserve shown - a reload whose rounds came
+from one of the demo's ammo slots while the reserve shown stayed is a violation ("reload slot"), as is a round with such reloads
+and a reserve shown that never changed ("frozen reserve") -, valid numbers right after a switch; a demo that does not load
+fails the run; each violation with time and weapon (`tools/audit/out/ammo_audit.json`). `--table FILE` checks another
+`viewmodels.json` (an older export fails it).
 
 ```bash
 py tools/audit/site_audit.py
