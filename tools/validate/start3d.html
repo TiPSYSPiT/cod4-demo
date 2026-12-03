@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>3D start test</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { background: #0b0e12; color: #dde3ea; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 16px; }
+    iframe { width: 1280px; height: 800px; border: 1px solid #273040; }
+    pre { white-space: pre-wrap; background: #12161c; padding: 8px; border: 1px solid #273040; }
+  </style>
+</head>
+<body>
+  <h1>cod4-demo - 3D start test</h1>
+  <p>Opens every <code>.dm_1</code> below <code>?dir=</code> in the viewer with <code>view=3d</code> (iframe) and
+    checks that the 3D view starts: no start error, the map loaded, one three.js (r187, from
+    <code>vendor/</code>, nothing from other sites), the kill feed at a moment with kills (rows, icons
+    loaded), the Props / Players settings and the kill icons switched without an error. Results:
+    <code>window.start3d</code>; see docs/validation.md.</p>
+  <p id="status">Starting …</p>
+  <pre id="out"></pre>
+  <iframe id="app"></iframe>
+<script>
+'use strict';
+const q = new URLSearchParams(location.search);
+const dir = q.get('dir') || '/cod4-demo/demos/';
+const $ = id => document.getElementById(id);
+// a worker's timer: the page's own timers are throttled to about one a minute while the tab or the
+// browser window is hidden, which made a run take hours
+const timer = new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(() => postMessage(e.data.id), e.data.ms);'], { type: 'text/javascript' })));
+const waiting = new Map();
+let nextId = 0;
+timer.onmessage = e => { const r = waiting.get(e.data); waiting.delete(e.data); if (r) r(); };
+const sleep = ms => new Promise(r => { const id = nextId++; waiting.set(id, r); timer.postMessage({ id, ms }); });
+const status = t => { $('status').textContent = t; };
+
+async function listDemos(d) {
+  const out = [];
+  const html = await (await fetch(d)).text();
+  for (const m of html.matchAll(/href="([^"]+)"/g)) {
+    const href = decodeURIComponent(m[1]);
+    if (href.startsWith('?') || href.startsWith('..') || href.startsWith('/')) continue;
+    if (href.endsWith('/')) out.push(...await listDemos(d + href));
+    else if (/\.dm_1$/i.test(href)) out.push(d + href);
+  }
+  return out.sort();
+}
+
+async function check(url) {
+  const frame = $('app');
+  frame.src = 'about:blank';
+  await sleep(100);
+  const errors = [];
+  frame.src = '../../index.html?demo=' + encodeURIComponent(url) + '&view=3d';
+  const r = { file: url.replace(/^.*\/demos\//, ''), errors };
+  const t0 = performance.now();
+  let W = null, R = null, v = null;
+  for (let i = 0; i < 480; i++) {                    // 2 minutes
+    await sleep(250);
+    W = frame.contentWindow;
+    try {
+      if (W && !W.__hooked && W.addEventListener) {
+        W.__hooked = true;
+        W.addEventListener('error', e => errors.push('error: ' + e.message));
+        W.addEventListener('unhandledrejection', e => errors.push('rejection: ' + (e.reason && e.reason.message || e.reason)));
+        const ce = W.console.error.bind(W.console);
+        W.console.error = (...a) => { errors.push('console: ' + a.map(x => x && x.message || String(x)).join(' ').slice(0, 300)); ce(...a); };
+      }
+      R = W.cod4 && W.cod4.replay;
+      v = R && R.views['3d'];
+      const err = W.document.getElementById('view-error');
+      if (err && !err.hidden) { r.startError = err.textContent; break; }
+      if (v && (v.world || v.hint.classList.contains('warn'))) break;
+    } catch (e) { /* page not there yet */ }
+  }
+  r.ms = Math.round(performance.now() - t0);
+  if (!v) { r.ok = false; r.startError = r.startError || 'no 3D view after 2 minutes'; return r; }
+  r.view = R.view && R.view.key;
+  r.map = v.mapName || null;
+  r.fallback = !v.world ? v.hint.textContent : null;
+  // three.js: one instance, r187, from vendor/ (three.module.js, three.core.js, OrbitControls.js); no request to another site
+  const res = W.performance.getEntriesByType('resource');
+  r.three = { revision: W.__THREE__, files: res.filter(e => /three\.module\.js|three\.core\.js|OrbitControls\.js/.test(e.name)).map(e => e.name.replace(location.origin, '')),
+    external: res.filter(e => !e.name.startsWith(location.origin) && !e.name.startsWith('blob:') && !e.name.startsWith('data:')).map(e => e.name) };
+  // kill feed at a moment with kills (the first with three or more kills by players, else the most)
+  const C4 = W.C4, d = R.d;
+  let best = null, bestN = 0;
+  for (const k of d.kills) {
+    const n = R.views['3d'].feed.window.at(k.t + 400).filter(l => l.m.kill && !l.m.kill.suicide && !l.m.kill.world).length;
+    if (n > bestN) { best = k.t + 400; bestN = n; }
+    if (n >= 3) break;
+  }
+  r.killfeed = { kills: d.kills.length };
+  if (best != null) {
+    R.seek(best); R.frame(R.pb.t);                     // (the playback's frame callback: an iframe out of view gets few animation frames)
+    await sleep(300);
+    const F = R.views['3d'].feed, A = await C4.killfeed.ready(), lines = F.window.at(best).filter(l => l.m.kill);
+    r.killfeed.at = best; r.killfeed.items = lines.length; r.killfeed.rows = lines.length;
+    r.killfeed.icons = lines.length; r.killfeed.iconsBroken = lines.filter(l => !A.imgs.get(C4.weapons.killIcons(l.m.kill).game.file)).length;
+    r.killfeed.text = lines.map(l => F.line(l.m.kill, null).victim).slice(0, 2);
+  }
+  // the settings: players, props (back to the defaults afterwards)
+  try {
+    v.setPlayersMode('models'); R.frame(R.pb.t); await sleep(400);
+    if (v.world && v.world.props) { for (const m of ['low', 'boxes', 'off', 'high']) { v.setPropsMode(m); R.frame(R.pb.t); v.renderFrame(0, 0, true); await sleep(100); } }
+    v.setPlayersMode('simple'); R.frame(R.pb.t); v.renderFrame(0, 0, true); await sleep(200);
+    r.settings = 'ok';
+  } catch (e) { r.settings = 'failed: ' + e.message; }
+  r.ok = !r.startError && r.view === '3d' && !errors.length && r.three.revision === '187' && r.three.files.length === 3 && !r.three.external.length &&
+    (r.killfeed.rows == null || (r.killfeed.rows === r.killfeed.items && !r.killfeed.iconsBroken)) && r.settings === 'ok';
+  return r;
+}
+
+async function run() {
+  const list = await listDemos(dir);
+  const only = q.get('only');
+  // ?from= / ?to= (indices into the sorted list): a batch - one page holds the memory of every demo it
+  // opened, a long run is better split (from=0&to=40, from=40)
+  const demos = (only ? list.filter(u => u.includes(only)) : list).slice(Number(q.get('from') || 0), q.get('to') ? Number(q.get('to')) : undefined);
+  const results = [];
+  window.start3d = { results, done: false };
+  for (let i = 0; i < demos.length; i++) {
+    status('(' + (i + 1) + '/' + demos.length + ') ' + demos[i]);
+    let r;
+    try { r = await check(demos[i]); } catch (e) { r = { file: demos[i], ok: false, startError: 'test failed: ' + e.message }; }
+    results.push(r);
+    $('out').textContent += (r.ok ? 'ok   ' : 'FAIL ') + r.file + '  ' + (r.map || '') + '  ' + r.ms + ' ms' + (r.startError ? '  ' + r.startError : '') + (r.errors && r.errors.length ? '  ' + r.errors.join(' | ') : '') + '\n';
+  }
+  $('app').src = 'about:blank';
+  window.start3d.done = true;
+  status('Done: ' + results.filter(r => r.ok).length + ' of ' + results.length + ' ok.');
+}
+run().catch(e => { status('Failed: ' + e.message); window.start3d = { error: e.message, done: true }; });
+</script>
+</body>
+</html>

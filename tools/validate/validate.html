@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Demo validation</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { background: #0b0e12; color: #dde3ea; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 16px; }
+    h1 { font-size: 18px; } code { color: #ffb35c; }
+    table { border-collapse: collapse; margin: 10px 0; } td, th { border: 1px solid #273040; padding: 3px 6px; text-align: left; vertical-align: top; }
+    th { background: #181d25; } .error { color: #ff5f5f; } .warn { color: #f5c451; } .ok { color: #58d68d; }
+    pre { white-space: pre-wrap; background: #12161c; padding: 8px; border: 1px solid #273040; }
+  </style>
+</head>
+<body>
+  <h1>cod4-demo - demo validation</h1>
+  <p>Parses every <code>.dm_1</code> below <code>?dir=</code> (a directory listing served by
+    <code>py -m http.server</code>) with the viewer's parser and checks plausibility and the alignment
+    of the positions with the 3D map data. See <code>docs/validation.md</code>.</p>
+  <p id="status">Starting …</p>
+  <div id="out"></div>
+  <!-- the viewer's parser + analysis (DOM-free modules, run in a worker) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../../vendor/three/build/three.module.js"
+    }
+  }
+  </script>
+  <script src="../../js/c4/core/c4.js"></script>
+  <script src="../../js/c4/parser/tables.js"></script>
+  <script src="../../js/c4/parser/huffman.js"></script>
+  <script src="../../js/c4/parser/msg.js"></script>
+  <script src="../../js/c4/parser/delta.js"></script>
+  <script src="../../js/c4/parser/demo.js"></script>
+  <script src="../../js/c4/common/text.js"></script>
+  <script src="../../js/c4/common/constants.js"></script>
+  <script src="../../js/c4/common/servercmd.js"></script>
+  <script src="../../js/c4/common/names.js"></script>
+  <script src="../../js/c4/common/exportName.js"></script>
+  <script src="../../js/c4/analysis/weapons.js"></script>
+  <script src="../../js/c4/analysis/collect.js"></script>
+  <script src="../../js/c4/analysis/teams.js"></script>
+  <script src="../../js/c4/analysis/rounds.js"></script>
+  <script src="../../js/c4/analysis/events.js"></script>
+  <script src="../../js/c4/analysis/povDamage.js"></script>
+  <script src="../../js/c4/analysis/ownKills.js"></script>
+  <script src="../../js/c4/analysis/combat.js"></script>
+  <script src="../../js/c4/analysis/build.js"></script>
+  <script src="../../js/c4/analysis/worker.js"></script>
+  <script src="../../assets/maps/maps.js"></script>
+  <script src="../../assets/maps/usermaps.js"></script>
+  <script src="../../js/c4/ui/map/config.js"></script>
+  <script type="module" src="validate.js"></script>
+</body>
+</html>
