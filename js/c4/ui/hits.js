@@ -62,7 +62,9 @@
       el('label', { class: 'sw hits-sw', title: 'shots that hit nobody with an enemy within ' + 6 + '° of the crosshair: faint dots (≈ - no line-of-sight test)' },
         el('span', { class: 'sw-l' }, 'Near misses ≈'), Object.assign(missBox, { className: 'tog' })),
       el('span', { class: 'spacer' }),
-      el('span', { class: 'muted hits-src' }, H.exact ? 'CODTV: every hit with its exact hit location' : 'the server\'s hit events in this demo (the shots the recorder\'s view received)'));
+      el('span', { class: 'muted hits-src' }, H.exact ? 'CODTV: every hit with its exact hit location'
+        : H.exactHits ? 'CODTV: ' + H.exactHits + ' hits with their exact location, ' + (H.hits.length - H.exactHits) + ' from the server\'s hit events (≈) - its record missed them'
+          : 'the server\'s hit events in this demo (the shots the recorder\'s view received)'));
 
     // ---- the two cards
     const aimStats = el('div', { class: 'hits-stats' }), aimBox = el('div', { class: 'hits-chart' });
@@ -80,7 +82,7 @@
         el('section', { class: 'hits-card' },
           el('div', { class: 'hits-head' }, el('h4', null, 'Hit distribution')),
           el('p', { class: 'note' }, 'Where the bullets hit, on the game\'s model (' + F.model.body + '), front and back: each hit on the engine\'s hit box it ' +
-            (H.exact ? 'hit (CODTV: exact hit location).' : 'went through - the ray from the shooter through the impact, the victim placed where the server traced him (lag), the highest priority box as the game decides.')),
+            (H.exact ? 'hit (CODTV: exact hit location).' : (H.exactHits ? 'hit (CODTV: exact) or ' : '') + 'went through - the ray from the shooter through the impact, the victim placed where the server traced him (lag), the highest priority box as the game decides.')),
           el('div', { class: 'hits-dist' }, figBox, el('div', null, table, groupNote)), legend('near miss ≈ (where the crosshair passed)'))));
 
     // ---- drawing
@@ -164,10 +166,12 @@
       const n = hits.length, counts = Object.fromEntries(H.groups.map(k => [k, 0]));
       for (const h of hits) if (h.group in counts) counts[h.group]++;
       const rows = H.groups.filter(k => k !== 'GUN' || counts.GUN);
-      const mark = k => (!H.exact && k !== 'HEAD' ? el('i', { class: 'approx', title: 'derived from the impact point (≈): the CODTV demo\'s exact locations confirm 76 % of them' }, '≈') : null);
+      // (≈: a group with hits whose location is derived - HEAD never: the head flag and the CODTV location are exact)
+      const derived = new Set(hits.filter(h => !h.exact).map(h => h.group));
+      const mark = k => (k !== 'HEAD' && derived.has(k) ? el('i', { class: 'approx', title: 'derived from the impact point (≈): the CODTV demo\'s exact locations confirm 76 % of them' }, '≈') : null);
       clear(table).append(...rows.map(k => el('tr', null, el('td', { class: 'g' }, k, mark(k)), el('td', { class: 'n' }, String(counts[k])), el('td', { class: 'p' }, pct(counts[k], n)))),
         el('tr', { class: 'total' }, el('td', { class: 'g' }, 'TOTAL'), el('td', { class: 'n' }, String(n)), el('td', null, '')));
-      groupNote.textContent = H.exact
+      groupNote.textContent = H.exact || (H.exactHits && !derived.size)
         ? 'Exact hit locations (CODTV). HEAD = head and helmet (the game\'s headshot), NECK apart, CHEST = upper torso (the collarbone boxes), STOMACH = lower torso, ARMS with the hands, LEGS with the feet.'
         : 'HEAD is exact (the server\'s head flag); the other groups ≈ - checked against exact CODTV locations: 76 % right (chest and neck mix most). NECK apart, CHEST = upper torso (the collarbone boxes), STOMACH = lower torso, ARMS with the hands, LEGS with the feet. Only the hits the recorder\'s view received.';
     }

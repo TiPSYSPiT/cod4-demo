@@ -89,9 +89,18 @@ cannot reconstruct exactly (grenades, falls and regeneration are not in the data
 not in the data; hits on teammates are not counted (the cell's tooltip shows them). ADR = DMG / the match rounds the player
 played: those he was on a team (axis / allies) when the round went live - a late join counts from his first full round, a
 player who left not for the rounds after. Without round logic (deathmatch) ADR is *n/a*. Team total: DMG summed, ADR = the
-team's DMG / its players' rounds played. The POV damage export (`povDamage.damageDealt`) follows the same rule.
+team's DMG / its players' rounds played. The POV damage export (`povDamage.damageDealt`) follows the same rule (its value is
+the recorded one, before the scale below).
+A server's CODTV record is not always complete, nor always the damage done - both are checked per demo (`combat.js` coverage,
+scale): a player with a bullet kill and no CODTV hit of his at the kill, or a hit event of his (the server's own) on a living
+player with no CODTV record at that moment, is not covered - his DMG / ADR are *n/a* with the reason (one server records only
+the hits around the recording player: then only he has a DMG). The scale: the recording player's own health is exact - his
+health lost at a CODTV hit on him against its recorded damage; one server records the damage done (1.00), another the weapon's
+damage before the mod's bullet scaling (Promod x1.4: measured 1.38 - 1.40). A scale other than 1 multiplies the DMG, marked ≈
+with the factor (`damageScale` and each player's `damageRecorded` in the export).
 
-**Hits tab** (`js/c4/analysis/hits.js`, `js/c4/ui/hits.js`; `DemoData.hits` in the export): the *aim offset* - at each
+**Hits tab** (`js/c4/analysis/hits.js`, `js/c4/ui/hits.js`; `DemoData.hits` in the export; in a CODTV demo its exact hits plus
+the server's hit events its record missed, ≈): the *aim offset* - at each
 hit the angle between the shooter's crosshair and the victim's head or chest (toggle), a polar chart with rings at 2°, 5°
 and 10° - and the *hit distribution* - every hit on the game's player model (`body_mp_usmc_assault` + head, front and back)
 and the groups HEAD (head and helmet, the game's headshot), NECK, CHEST (upper torso), STOMACH (lower torso), ARMS (with

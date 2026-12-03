@@ -566,7 +566,8 @@ export class Actors {
       const all = this.damageHits();
       let lo = 0, hi = all.length;
       const from = t - LIFE;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].t < from) lo = mid + 1; else hi = mid; }
+      // (a hit exactly LIFE old has faded out: not drawn - a node at opacity 0 is no hit shown)
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].t <= from) lo = mid + 1; else hi = mid; }
       const slot = new Map();
       for (let i = lo; i < all.length && all[i].t <= t; i++) {
         const hit = all[i];

@@ -17,6 +17,21 @@
     'are not in the data; damage on teammates is not counted (shown in the tooltip)';
   const ADR_TITLE = 'average damage per round: DMG / the match rounds the player played (on a team when the round went live)';
   const NO_DAMAGE = 'No damage data in this demo (only a CoD4X server\'s CODTV recording has damage values)';
+  /** why a player's DMG is n/a: no data in the demo, or a record that misses hits of his (combat.js coverage) */
+  const noDamage = p => (p.damageIncomplete
+    ? 'The demo\'s damage data does not cover this player\'s hits: ' + p.damageIncomplete.killsWithout + ' of ' + p.damageIncomplete.kills + ' bullet kills' +
+      (p.damageIncomplete.hitsWithout ? ' and ' + p.damageIncomplete.hitsWithout + ' of his hits the demo shows' : '') + ' have no damage record (the server recorded only some hits)'
+    : NO_DAMAGE);
+  /** the ≈ of a value the record's scale was corrected for (combat.js scale: measured on the recording player's health) */
+  const scaleNote = (sc, recorded) => 'the server recorded the damage before the mod\'s bullet scaling: recorded ' + recorded + ' x ' + sc.factor +
+    ' (the factor measured on ' + sc.samples + ' hits on the recording player: his health lost / the recorded damage)';
+  /** the ≈ of a value whose scale could not be checked (combat.js scale: too few hits on the recording player) */
+  const unverifiedNote = sc => 'damage scale not verifiable: the recording player took ' + (sc.samples ? 'only ' + sc.samples + (sc.samples === 1 ? ' hit' : ' hits') : 'no hit') +
+    ' that can be measured on his health - the values are as the server recorded them; some servers record the damage before the mod\'s bullet scaling (x 1.4)' +
+    (sc.killMedian == null ? '' : '. His kills: a median of ' + sc.killMedian + ' recorded damage on the victim - ' +
+      (sc.killMedian <= 85 ? 'it suggests the damage before the scaling (about 71 = 100 / 1.4)' : sc.killMedian >= 95 ? 'consistent with the damage done (about 100)' : 'no clear sign either way'));
+  /** the ≈ of a player's DMG / ADR: scaled, or the scale not verifiable */
+  const dmgMark = (p, sc) => (p.damageScaled ? approx(scaleNote(sc, p.damageRecorded)) : p.damageUnverified ? approx(unverifiedNote(sc)) : null);
 
   /** team totals as numbers (shared by the table and the JSON download) */
   function teamTotals(rows) {
@@ -24,9 +39,12 @@
     const csum = k => rows.reduce((a, p) => a + (p.combat ? p.combat[k] : 0), 0);
     const K = sum('kills'), D = sum('deaths'), ownK = sum('ownKills'), HS = sum('headshots');
     // (no damage data: null; team ADR = the team's damage / its players' rounds played - an average player of the team)
-    const hasDmg = rows.some(p => p.damage != null), dmg = hasDmg ? sum('damage') : null, played = sum('roundsPlayed');
+    // (players whose record misses hits are not in it: the total is then incomplete, ≈; ADR over the covered players' rounds)
+    const covered = rows.filter(p => p.damage != null), hasDmg = covered.length > 0, played = sum('roundsPlayed');
+    const dmg = hasDmg ? covered.reduce((a, p) => a + p.damage, 0) : null, coveredRounds = covered.reduce((a, p) => a + (p.roundsPlayed || 0), 0);
     return { score: sum('score'), kills: K, assists: sum('assists'), deaths: D, kd: D ? K / D : K,
-      damage: dmg, adr: hasDmg && played ? dmg / played : null, teamDamage: hasDmg ? sum('teamDamage') : null,
+      damage: dmg, adr: hasDmg && coveredRounds ? dmg / coveredRounds : null, teamDamage: hasDmg ? covered.reduce((a, p) => a + (p.teamDamage || 0), 0) : null,
+      damageIncomplete: rows.some(p => p.damageIncomplete) ? rows.filter(p => p.damageIncomplete).length : null,
       roundsPlayed: rows.some(p => p.roundsPlayed != null) ? played : null,
       nadeKills: sum('nadeKills'), nadeDeaths: sum('nadeDeaths'), tk: sum('teamkills'), teamKilled: sum('teamKilled'), hsPercent: ownK ? HS / ownK * 100 : null, plants: sum('plants'), defuses: sum('defuses'),
       openingKills: csum('openingKills'), openingDeaths: csum('openingDeaths'), trades: csum('trades'), multi3: rows.reduce((a, p) => a + multi3(p), 0),
@@ -55,6 +73,8 @@
       recordDateSource: m.recordDate ? (m.recordDate.fileDate ? 'file date' : 'g_mapStartTime') : null,
       halves
     };
+    // the CODTV record's damage scale (combat.js scale: 1 = the damage done; else the recorded values were multiplied)
+    if (d.damageScale) head.damageScale = d.damageScale;
     const initial = d.initialScore.A + d.initialScore.B;
     if (initial) {
       head.recordingStartedAt = shown.map(t => d.initialScore[t.key]).join(':');
@@ -76,6 +96,8 @@
           deaths: p.deaths,
           kd: round2(kd(p)),
           damage: p.damage,
+          damageRecorded: p.damageRecorded,
+          damageIncomplete: p.damageIncomplete,
           adr: round1(p.adr),
           roundsPlayed: p.roundsPlayed,
           teamDamage: p.teamDamage,
@@ -93,6 +115,23 @@
       });
     }
     return Object.assign(head, { teams });
+  }
+
+  /** a sentence on this demo's damage record when it is not simply complete (combat.js coverage, scale) - or '' */
+  function damageNote(d) {
+    if (!(d.codtvDamage && d.codtvDamage.length)) return '';
+    const out = [], ps = d.players.filter(p => p.team !== 'spectator' || p.damage != null || p.damageIncomplete);
+    const missing = ps.filter(p => p.damageIncomplete), pov = ps.find(p => p.isPov);
+    const othersWithDamage = ps.filter(p => !p.isPov && p.damage);
+    if (missing.length) {
+      out.push(pov && pov.damage != null && !othersWithDamage.length
+        ? 'This server\'s damage record covers only the recording player\'s hits completely - the other players\' DMG / ADR are n/a (hover a cell for why).'
+        : 'This server\'s damage record does not cover ' + missing.length + (missing.length === 1 ? ' player\'s' : ' players\'') + ' hits completely - their DMG / ADR are n/a (hover a cell for why).');
+    }
+    const sc = d.damageScale;
+    if (sc && sc.factor !== 1) out.push('It recorded the damage before the mod\'s bullet scaling: DMG ≈ the recorded damage x ' + sc.factor + ' (measured on the recording player\'s health, ' + sc.samples + ' hits).');
+    else if (sc && !sc.verified) out.push('Its damage scale cannot be checked (too few hits on the recording player): DMG ≈ as recorded.');
+    return out.join(' ');
   }
 
   function render(root, app) {
@@ -136,15 +175,20 @@
       { key: 'kd', label: 'K/D', sort: kd, title: 'kills / deaths; with 0 deaths K/D = kills', render: p => kd(p) == null ? '' : kd(p).toFixed(2), total: t => t.kd.toFixed(2) },
       {
         key: 'damage', label: 'DMG', title: DMG_TITLE, sort: p => (p.damage == null ? -1 : p.damage),
-        render: p => p.damage == null ? na(NO_DAMAGE) : el('span', { title: dmgTip(p.damage, p.teamDamage, p.roundsPlayed) }, String(p.damage)),
-        total: t => t.damage == null ? na(NO_DAMAGE) : el('span', { title: dmgTip(t.damage, t.teamDamage, t.roundsPlayed) }, String(t.damage))
+        render: p => p.damage == null ? na(noDamage(p))
+          : [el('span', { title: dmgTip(p.damage, p.teamDamage, p.roundsPlayed) }, String(p.damage)), dmgMark(p, d.damageScale)],
+        total: t => t.damage == null ? na(t.damageIncomplete ? 'no player of the team has a complete damage record' : NO_DAMAGE)
+          : [el('span', { title: dmgTip(t.damage, t.teamDamage, t.roundsPlayed) }, String(t.damage)),
+            t.damageIncomplete ? approx(t.damageIncomplete + (t.damageIncomplete === 1 ? ' player' : ' players') + ' without a complete damage record not counted')
+              : d.damageScale && d.damageScale.factor !== 1 ? approx('scaled: the server recorded the damage before the mod\'s bullet scaling (x ' + d.damageScale.factor + ')')
+                : d.damageScale && !d.damageScale.verified ? approx(unverifiedNote(d.damageScale)) : null]
       },
       {
         key: 'adr', label: 'ADR', title: ADR_TITLE + '. Team total: the team\'s DMG / its players\' rounds played', sort: p => (p.adr == null ? -1 : p.adr),
-        render: p => p.damage == null ? na(NO_DAMAGE) : p.adr == null ? adrNa(p.roundsPlayed)
-          : el('span', { title: p.damage + ' damage / ' + p.roundsPlayed + (p.roundsPlayed === 1 ? ' round' : ' rounds') }, p.adr.toFixed(1)),
-        total: t => t.damage == null ? na(NO_DAMAGE) : t.adr == null ? adrNa(t.roundsPlayed)
-          : el('span', { title: t.damage + ' damage / ' + t.roundsPlayed + ' player rounds' }, t.adr.toFixed(1))
+        render: p => p.damage == null ? na(noDamage(p)) : p.adr == null ? adrNa(p.roundsPlayed)
+          : [el('span', { title: p.damage + ' damage / ' + p.roundsPlayed + (p.roundsPlayed === 1 ? ' round' : ' rounds') }, p.adr.toFixed(1)), dmgMark(p, d.damageScale)],
+        total: t => t.damage == null ? na(t.damageIncomplete ? 'no player of the team has a complete damage record' : NO_DAMAGE) : t.adr == null ? adrNa(t.roundsPlayed)
+          : [el('span', { title: t.damage + ' damage / the covered players\' rounds' }, t.adr.toFixed(1)), t.damageIncomplete || (d.damageScale && (d.damageScale.factor !== 1 || !d.damageScale.verified)) ? approx('see DMG') : null]
       },
       {
         key: 'headshotPct', label: 'HS %',
@@ -210,7 +254,7 @@
         'Click a column header to sort. ', el('span', { class: 'approx' }, '≈'), ' marks values completed from the kill feed. ',
         'HS %, TK, Nade K / D, Open, Trades, 3K+, Clutch, Plants and Defuses are not in the game’s scoreboard - they are counted from the kill feed and the bomb messages of this demo (only the recorded rounds; ',
         'team kills only while a match round is live, not in warm-up, pauses or the knife round). ',
-        'DMG and ADR: bullet damage only, from the CODTV data of a CoD4X server demo - n/a in other demos.'),
+        'DMG and ADR: bullet damage only, from the CODTV data of a CoD4X server demo - n/a in other demos.', damageNote(d) ? ' ' + damageNote(d) : ''),
       sortableTable(columns, groups, { sortKey: 'score', asc: false, cls: 'scoreboard', rowClass: p => (p.isPov ? 'pov ' : '') })
     );
   }
