@@ -388,7 +388,8 @@ export class Actors {
       // (Enemy names off: the enemies of the reference player unnamed - as the game, which names only a teammate
       // under the crosshair; X-Ray's names still name everyone)
       const enemy = refTeam && teamOf(cl) && teamOf(cl) !== refTeam;
-      const named = opts.labels && (this.enemyNames !== false || !enemy || opts.xrayNames);
+      // (first person with the game's HUD: the teammates' names are the HUD's - over their heads as the game draws them, hud.js)
+      const named = opts.labels && (this.enemyNames !== false || !enemy || opts.xrayNames) && !(opts.hudNames && !enemy && !opts.xrayNames);
       it.labelText = named || focus || hover ? name + (focus && !stale ? '  ·  ' + M.weaponLabel(s.weapon, t) : '') : '';
       it.label.classList.toggle('stale', stale);
       it.label.classList.toggle('focus', focus);

@@ -850,11 +850,25 @@ C4.define('build', function (C4) {
         const ids = new Uint32Array(start[St.length]), elems = new Int32Array(E.length * NH);
         St.forEach((s, i) => ids.set(s, start[i]));
         E.forEach((e, i) => elems.set(e, i * NH));
-        const want = i => (i >= K.CS.HINT_STRINGS && i < K.CS.NORTHYAW) || (i >= K.CS.SERVER_MATERIALS && i < K.CS.WEAPONFILES) || (i > K.CS.WEAPONFILES && i <= K.CS.WEAPONFILES + 8);
+        // (and the game's end time: Promod's round timer, timeleft())
+        const want = i => i === K.CS.GAMEENDTIME || (i >= K.CS.HINT_STRINGS && i < K.CS.NORTHYAW) || (i >= K.CS.SERVER_MATERIALS && i < K.CS.WEAPONFILES) || (i > K.CS.WEAPONFILES && i <= K.CS.WEAPONFILES + 8);
         const init = {};
         for (const [i, v] of csInit) if (want(i)) init[i] = v;
         o.elems = { t0, start, ids, data: elems, stride: NH, cs: { init,
           changes: csChanges.filter(x => want(x.index) && x.t >= main.start && x.t < main.end).map(x => [x.t, x.index, x.value]) } };
+        // the menus' dvars over time (hud.js): ui_bomb_timer, a server info dvar (_globallogic.gsc makeDvarServerInfo; config string 0)
+        // - the bomb planted; the client dvars the server set on the recorder (setClientDvar: "v" commands) that the HUD shows -
+        // Promod's alive counts. [[t, value]] in time order (the first: the value at the start, if known)
+        const info = v => { const m = /\\ui_bomb_timer\\([^\\]*)/.exec(v || ''); return m ? m[1] : null; };
+        const bomb = [], i0 = info(csInit.get(K.CS.SERVERINFO));
+        if (i0 != null) bomb.push([-Infinity, i0]);
+        for (const x of csChanges) if (x.index === K.CS.SERVERINFO) { const v = info(x.value); if (v != null && (!bomb.length || bomb[bomb.length - 1][1] !== v)) bomb.push([x.t, v]); }
+        // (and Promod's ready-up panel: self_ready, waiting_on, self_kills, match_cancelled)
+        o.dvars = { ui_bomb_timer: bomb, self_alive: [], opposing_alive: [], self_ready: [], waiting_on: [], self_kills: [], match_cancelled: [] };
+        for (const c of commands) if (c.d && c.d.verb === 'v') for (const [k, v] of c.d.dvars) { const a = o.dvars[String(k).toLowerCase()]; if (a && k !== 'ui_bomb_timer') a.push([c.t, v]); }
+        o.cmdHints = (col.cmdHints || []).map(([t, cl, ev, parm]) => [rel(t), cl, ev, parm]);
+        // the chat the server sent the recorder (CG_ServerCommand "h" all, "i" team): [t, text] - the HUD's chat lines
+        o.chat = commands.filter(c => c.d && (c.d.verb === 'h' || c.d.verb === 'i') && c.d.text).map(c => [c.t, c.d.text]);
         return o;
       })(),
       // 3D viewer: the scores the server sent ("b": only while the recorder looked at the scoreboard): the game's scoreboard

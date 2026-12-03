@@ -6,10 +6,12 @@
  * An ES module (`import '../c4/ui/killfeed.js'`), so a view module never depends on the page's script list. It needs the
  * classic scripts C4.weapons and C4.events, which the page loads before any module. */
 import { loadHudText } from '../../view3d/hudtext.js';
+import { ScrPlace } from '../../view3d/scrPlace.js';
 import { loadImage } from '../../app/retry.js';
 
 const C4 = window.C4;
-// ui_mp/hud.menu "gamemessages", "boldgamemessages" (rect, textscale); con_gameMsgWindow0 / 1 MsgTime, LineCount, ScrollTime,
+// ui_mp/hud.menu "gamemessages" (6 -65, left / bottom), "boldgamemessages" (0 -60, centre of the safe area) (rect, textscale);
+// con_gameMsgWindow0 / 1 MsgTime, LineCount, ScrollTime,
 // FadeInTime, FadeOutTime. Con_InitMessageBuffer: lines + 3, padding 3
 const WINDOWS = [{ x: 6, y: -65, textScale: 0.28125, time: 5000, lines: 4, scroll: 250, fadeIn: 250, fadeOut: 500 },
   { x: 0, y: -60, textScale: 0.417, time: 8000, lines: 5, scroll: 250, fadeIn: 250, fadeOut: 10 }];
@@ -111,33 +113,35 @@ class Feed {
     return { attacker: own ? '' : '^' + this.code(team(k.attacker, k.attackerTeam), viewer) + name(k.attacker) + '^7 ',
       icon: C4.weapons.killIcons(k).game, victim: ' ^' + this.code(team(k.victim, k.victimTeam), viewer) + name(k.victim) };
   }
-  /** the window into g at t: h = the height of the safe area in device pixels (its corner at the origin; the lines start
-   *  at its left edge); pov: the client seen; assets: ready() */
-  draw(g, t, { h, pov, assets }) {
+  /** the window into g at t, placed by place (scrPlace.js: the HUD's - the whole view, the viewer's controls as its safe area;
+   *  else the whole w x h device pixels): its rect 6 -65 aligned left / bottom, the scale sy (sx / sy across); pov: the client
+   *  seen; assets: ready() */
+  draw(g, t, { place, w, h, pov, assets }) {
     const T = assets && assets.txt;
     if (!T) return;
-    const W = WINDOWS[0], s = h / 480, charHeight = Math.round(W.textScale * 48), scale = charHeight / 48, real = W.textScale * s;
+    const P = place || new ScrPlace(w || h * 4 / 3, h), s = P.sy, xs = P.sx / P.sy;
+    const W = WINDOWS[0], charHeight = Math.round(W.textScale * 48), scale = charHeight / 48, real = W.textScale * s;
     const rows = this.window.rows(t, charHeight);
     if (!rows.length) return;
     const viewer = (this.players.get(pov) || {}).team, codes = this.teamColors(viewer, t), font = T.fonts.pick(0, real);
-    const text = (str, x, y, alpha) => T.draw(g, str, x, y, scale, s, WHITE, alpha, 3, 0, real, codes);
+    const text = (str, x, y, alpha) => T.draw(g, str, x, y, scale, s, WHITE, alpha, 3, 0, real, codes, { xs });
     for (const r of rows) {
-      const y = h + (W.y + r.y) * s;
-      let x = W.x * s;
+      const y = Math.round(P.y(W.y + r.y, 3));
+      let x = Math.round(P.x(W.x, 1));
       if (!r.m.kill) { text(T.localize(r.m.text), x, y, r.alpha); continue; }
       const L = this.line(r.m.kill, viewer);
       x += text(L.attacker, x, y, r.alpha);
-      x += this.icon(g, assets.imgs, L.icon, x, y, font.height, scale * 48 / font.height * s, r.alpha);
+      x += this.icon(g, assets.imgs, L.icon, x, y, font.height, scale * 48 / font.height * s, r.alpha, xs);
       text(L.victim, x, y, r.alpha);
     }
   }
   /** RB_DrawHudIcon: the whole image, its size in the font's lines (the size rounded to 1/32 of a line), centred on the line, mirrored
    *  by flipKillIcon; no shadow -> the width */
-  icon(g, imgs, ic, x, y, height, k, alpha) {
+  icon(g, imgs, ic, x, y, height, k, alpha, xs = 1) {
     const img = ic && imgs && imgs.get(ic.file);
     if (!img) return 0;
     const dim = v => Math.floor((height * Math.max(16, Math.min(127, Math.round(v * 32))) + 16) / 32) * k;
-    const w = dim(ic.lines[0]), hh = dim(ic.lines[1]), top = y - (height * k + hh) / 2;
+    const w = dim(ic.lines[0]) * xs, hh = dim(ic.lines[1]), top = y - (height * k + hh) / 2;
     g.save();
     g.globalAlpha = alpha;
     if (ic.flip) { g.translate(x + w, top); g.scale(-1, 1); g.drawImage(img, 0, 0, w, hh); } else g.drawImage(img, x, top, w, hh);

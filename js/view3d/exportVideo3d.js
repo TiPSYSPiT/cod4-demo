@@ -390,6 +390,8 @@ function leaveExport(view, s) {
   view.renderer.domElement.style.objectFit = '';
   view.renderer.setPixelRatio(s.pixelRatio);
   cam.position.copy(s.pos); cam.quaternion.copy(s.quat); cam.fov = s.fov;
+  // (a field of view chosen during the export: from now on - the first-person camera takes it with the next frame)
+  if (view.fovAfterExport != null) { view.applyGraphics('fov', view.fovAfterExport); view.fovAfterExport = null; }
   cams.orbit.target.copy(s.target);
   cams.yaw = s.yaw; cams.pitch = s.pitch; cams.followLast = s.followLast;
   if (cams.mode === 'orbit') cams.orbit.update();
@@ -743,7 +745,7 @@ function drawOverlays(ctx, t, hideClient) {
     for (const [txt, col] of parts) { g.fillStyle = col; g.fillText(txt, x, 38 * s); x += g.measureText(txt).width; }
   }
   // the game's kill feed, lower left
-  if (opts.killfeed && ctx.view) ctx.view.feed.draw(g, t, { h: p.H, pov: ctx.view.povAt(t), assets: ctx.kfAssets });
+  if (opts.killfeed && ctx.view) ctx.view.feed.draw(g, t, { w: p.W, h: p.H, pov: ctx.view.povAt(t), assets: ctx.kfAssets });
   // title, bottom left: map, game type, round
   if (opts.title) {
     const m = d.meta;

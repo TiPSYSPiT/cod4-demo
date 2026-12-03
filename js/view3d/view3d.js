@@ -14,7 +14,7 @@ import { SUN, PROBES, setSpecular, setSpecularLights, installGameFog } from './l
 import { SunShadows, castShadows, STATIC_LAYER, DYNAMIC_LAYER } from './shadows.js';
 import { GRAPHICS, graphics, urlGraphics, setGraphics } from './graphics.js';
 import { DEFAULTS, DISPLAY_KEYS, CAMERA_KEY, displaySwitch, clearOptions } from '../app/defaults.js';
-import { R_ZNEAR } from './pov.js';
+import { R_ZNEAR, setCgFov, getCgFov } from './pov.js';
 import { MatInfo } from './matinfo.js';
 import { XRay, XRAY_MODES } from './xray.js';
 import { Sky } from './sky.js';
@@ -26,6 +26,7 @@ import { MapMarks } from './mapMarks.js';
 import { WorldWeapons } from './worldWeapons.js';
 import { Tracers } from './tracers.js';
 import { GameHud } from './hud.js';
+import { ScrPlace } from './scrPlace.js';
 import { HudFrame } from './hudFrame.js';
 import { InfoHint, fadeHint, holdHint } from '../app/infoHint.js';
 import { PanelBlur } from './panelBlur.js';
@@ -155,6 +156,7 @@ export class View3D {
     this.viewmodel.enabled = graphics().viewmodel !== 'off';
     this.viewmodel.crosshair = graphics().crosshair !== 'off';
     this.applyGraphics('specular', graphics().specular);
+    this.applyGraphics('fov', graphics().fov);
     this.viewmodel.setMatch(this.M, this.animations);
     this.viewmodel.onLoaded = () => { this.needsRender = true; this.warmShaders(); };
     this.playerNotice = el('div', { class: 'player-notice', hidden: true });
@@ -186,7 +188,19 @@ export class View3D {
     // the game's HUD in first person (hud.js): a 2D canvas over the view (Tab's scoreboard: js/app/scoresOverlay.js)
     this.hud = new GameHud(this.M, null);
     this.hud.onChange = () => { this.needsRender = true; };
-    this.hud.camera = this.camera;       // (the waypoints' place on the screen)
+    this.hud.camera = this.camera;       // (the waypoints' and the names' places on the screen)
+    // (the names over the teammates' heads: j_head of a player's model - the model's bones are current once the frame is
+    // rendered - and whether the eye sees it: the world and the other players in the way, as CG_CanSeeFriendlyHead's trace)
+    const headV = new THREE.Vector3();
+    this.hud.heads = cl => {
+      const it = this.actors.items && this.actors.items.get(cl), ch = it && it.modelShown && it.char, bone = ch && ch.byName && ch.byName.get('j_head');
+      return bone ? headV.setFromMatrixPosition(bone.matrixWorld) : null;
+    };
+    this.hud.sees = (cl, from, to, other) => {
+      if (!this.fx || !this.fx.tracer) return true;
+      const h = shotTracer(this.fx.tracer, this.M, this.t || 0, cl).trace([from.x, from.y, from.z], [to.x, to.y, to.z]);
+      return !h || h.player === other;
+    };
     this.characters.viewModels().then(t => { this.hud.table = t; this.needsRender = true; }).catch(() => null);
     this.hudCanvas = el('canvas', { class: 'hud-canvas', 'aria-hidden': 'true' });
     this.stage.append(this.hudCanvas);
@@ -539,10 +553,19 @@ export class View3D {
     for (const ev of ARM_EVENTS) window.addEventListener(ev, arm, { capture: true });
     this.offArm = () => { for (const ev of ARM_EVENTS) window.removeEventListener(ev, arm, { capture: true }); };
     // graphics (graphics.js): applied when the map loads - a change rebuilds the 3D view
-    const gNow = graphics(), gRows = [];
+    const gNow = graphics(), gRows = [], camRows = [];
     this.gSelects = {};
     for (const g of GRAPHICS) {
       const fixed = urlGraphics(g.key);
+      if (g.panel === 'camera') {
+        // (the Camera popover's: a live choice of two or three values as a segmented control - its .value as a select's)
+        const seg = C4.ui.segmented(g.values, v => { seg.value = v; setGraphics(g.key, v); this.applyGraphics(g.key, v); }, 'small');
+        seg.value = gNow[g.key];
+        if (fixed) for (const b of seg.querySelectorAll('button')) b.disabled = true;
+        this.gSelects[g.key] = seg;
+        camRows.push(el('div', { class: 'sel seg-row', title: g.title + (fixed ? ' - set by the page address (?' + g.key + '=)' : '') }, el('small', null, g.label), seg));
+        continue;
+      }
       const sel = el('select', { disabled: fixed ? 'disabled' : null, onchange: e => {
         setGraphics(g.key, e.target.value);
         if (g.live) this.applyGraphics(g.key, e.target.value); else if (this.R.app.reload3d) this.R.app.reload3d('graphics');
@@ -551,11 +574,12 @@ export class View3D {
       this.gSelects[g.key] = sel;
       gRows.push(selectRow(g.label, sel, g.title + (fixed ? ' - set by the page address (?' + g.key + '=)' : '')));
     }
-    const resetBtn = () => el('button', { class: 'tb wide', title: 'All Display, Sound and Graphics options back to their defaults and the camera back to POV (forgets your choices)', onclick: () => this.resetDefaults() }, icon('reset', 's'), 'Reset to defaults');
+    const resetBtn = () => el('button', { class: 'tb wide', title: 'All Display, Sound and Graphics options and the field of view back to their defaults and the camera back to POV (forgets your choices)', onclick: () => this.resetDefaults() }, icon('reset', 's'), 'Reset to defaults');
     this.panels = [
       { key: 'camera', title: 'Camera', hint: 'C cycles', icon: 'camera', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' }, this.modeSel,
           selectRow('Player', playerSel, 'Selected player (follow / first person); also click a player in the view or the team panel'),
+          ...camRows,
           el('button', { class: 'tb wide', title: 'Back to the overview', onclick: () => this.resetView() }, icon('reset', 's'), 'Reset view'))) },
       { key: 'display', title: 'Display', hint: '3D only', icon: 'sliders', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' },
@@ -566,7 +590,7 @@ export class View3D {
           switchRow('Player rings', this.switchBoxes.rings, { title: 'A ring in the team colour at the feet of each player model (Players: Models)' }),
           switchRow('Enemy names', this.switchBoxes.enemyNames, { title: 'The enemies\' names over their heads (enemies of the player in first person, else of the selected player, else of the player the demo follows). Off: as in the game, only teammates are named; the selected / hovered player and X-Ray\'s "Players + names" keep theirs' }),
           switchRow('Kill feed', this.killfeedBox, { title: "The game's kill feed, lower left in every camera: the obituaries and the server's messages, " + C4.killfeed.WINDOWS[0].time / 1000 + ' s each, friend and enemy from the view of the player seen' }),
-          switchRow('Game HUD', this.hudBox, { title: "First person: the game's HUD (Promod's layout) - the minimap, ammo and grenades, the hit marker, the teammate under the crosshair" }),
+          switchRow('Game HUD', this.hudBox, { title: "First person: the game's HUD (Promod's layout, placed as the game places it) - the minimap, ammo and grenades, the round timer and the alive counts, the hit marker, the hints, the server's messages, the teammates' names over their heads, the damage arcs, the low health and flashbang overlays, the grenade warning, the chat, Promod's ready-up panel and \"Following\"" }),
           switchRow('Grenades and dropped weapons', this.itemsBox, { title: "The grenades in flight (their own model, spinning as the demo has it) and the weapons on the ground, where the demo's entities have them" }),
           switchRow('Shell casings', this.casingsBox, { title: "The cases each shot ejects, the game's shell eject effect at the gun's ejection port" }),
           switchRow('Bullet tracers', this.tracersBox, { title: "The game's bullet tracers: a short glowing streak flying from the muzzle, gone at the impact - for 20 % of the hits the server reports (cg_tracerChance) and half the shots of the player seen in first person (cg_firstPersonTracerChance)" }),
@@ -619,7 +643,12 @@ export class View3D {
       });
     }
     if (key === 'marks' && this.fx) this.fx.marksShown = value !== 'off';     // fx_marks (fx.js drawMarks)
-    if (key === 'specular') setSpecular(value === 'on');       // r_specular (lighting.js: a uniform; the specular maps load when on)
+    if (key === 'specular') setSpecular(value === 'on');
+    if (key === 'fov') {
+      // cg_fov (pov.js): the first-person camera takes it with its next frame (renderFrame: viewmodel.fov(); the other cameras
+      // keep their own 60 degrees). A video export keeps the one it started with: the choice waits for its end (exportVideo3d.js)
+      if (this.exporting) this.fovAfterExport = value; else setCgFov(Number(value));
+    }       // r_specular (lighting.js: a uniform; the specular maps load when on)
     if (key === 'scale') {
       // the 3D picture's pixels per CSS pixel; the canvas keeps its place and size on the page, the browser stretches the
       // picture (the video export sets its own size and puts this one back: exportVideo3d.js)
@@ -631,6 +660,8 @@ export class View3D {
     }
     this.needsRender = true;
   }
+  /** cg_fov in use (pov.js: the Field of view preset; during a video export the one it started with) */
+  get cgFov() { return getCgFov(); }
   /** every Display, Sound and Graphics option back to app/defaults.js: the saved choices forgotten, the live ones applied at
    *  once, the 3D map reloaded if a graphics option that needs it changed (a URL parameter still wins on its page) */
   resetDefaults() {
@@ -703,6 +734,7 @@ export class View3D {
   setHud(on, user = false) {
     this.hud.enabled = on;
     if (this.hudBox) this.hudBox.checked = on;
+    this.R.invalidate();                 // (the teammates' name labels: the HUD's or the view's - actors.js)
     if (user) store(K.hud, on ? 'on' : 'off');
     this.needsRender = true;
   }
@@ -829,6 +861,7 @@ export class View3D {
     // (the reference of Enemy names: the player in first person / followed - the selected one, else the demo's own view)
     this.actors.update(t, { shown: R.shownPlayers(), focus: R.focus, hover: R.hover, labels: R.opts.labels || this.xrayMode === 'names', lastKnown: R.opts.lastKnown,
       xrayNames: this.xrayMode === 'names', ref: R.focus != null ? R.focus : this.M.followedAt(t),
+      hudNames: this.cams.mode === 'fp' && this.hud && this.hud.enabled,
       tracer: this.fx && this.fx.tracer, scripts: this.scriptModels });
     this.effects.fp = this.cams.mode === 'fp';
     this.effects.update(t, R);
@@ -1046,23 +1079,20 @@ export class View3D {
   }
 
   /** the HUD of the player seen in first person (cl; null: none) into g, w x h device pixels (clear: the HUD's
-   *  own canvas; the video export draws it over its frame) */
+   *  own canvas; the video export draws it over its frame). One placement for all of it (scrPlace.js): the whole view, the
+   *  viewer's controls as its safe area - the HUD keeps its size, the items at an edge stay clear of them; the export's frame
+   *  has none: the game's layout */
   drawHud(g, w, h, cl, clear = true) {
     if (clear) g.clearRect(0, 0, w, h);
     const hud = cl != null && this.hud.enabled, feed = clear && this.killfeedOn && this.feedAssets;      // (the export draws its feed itself)
     if (!hud && !feed) return;
-    // the live view: inside the viewer's controls (their safe area); the export's frame: all of it
-    const ins = clear ? this.uiInsets(w / Math.max(1, this.hudCanvas.clientWidth || w)) : { l: 0, t: 0, r: 0, b: 0 };
-    g.save();
-    g.translate(ins.l, ins.t);
-    if (feed) this.feed.draw(g, this.t || 0, { h: h - ins.t - ins.b, pov: this.povAt(this.t || 0), assets: this.feedAssets });
-    if (!hud) { g.restore(); return; }
-    const s = this.M.sampleAt(cl, this.t || 0);
+    const ins = clear ? this.uiInsets(w / Math.max(1, this.hudCanvas.clientWidth || w)) : null;
+    const P = new ScrPlace(w, h, ins), t = this.t || 0;
+    const drawFeed = feed ? () => this.feed.draw(g, t, { place: P, pov: this.povAt(t), assets: this.feedAssets }) : null;
+    if (!hud) { drawFeed(); return; }
+    const s = this.M.sampleAt(cl, t);
     const st = this.viewmodel.state;
-    // (the whole view in the safe area's coordinates: the hit marker centred on the screen as the game draws it)
-    this.hud.draw(g, w - ins.l - ins.r, h - ins.t - ins.b, this.t || 0, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null,
-      { x: -ins.l, y: -ins.t, w, h });
-    g.restore();
+    this.hud.draw(g, P, t, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null, drawFeed);
   }
 
   /** the player whose view the HUD's relations go by: the selected one, else the demo's own */

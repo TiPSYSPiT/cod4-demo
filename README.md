@@ -186,8 +186,8 @@ A weapon on the ground is drawn up to its model's last LOD distance and not beyo
 the LOD of an entity's model from the eye's distance to the entity's origin times the view's zoom (`CG_Item` →
 `R_AddDObjToScene`; `DObjGetSurfaceData`, `R_UpdateLodParms`: `tanHalfFovY x 2.118673`), and `XModelGetLodForDist`
 returns -1 beyond the last LOD. With `weapons.json`'s `lodDist` (1,500 units for most weapons) that is 944 units from
-the eye in first person (Promod's field of view: 80 x 1.125) and 1,226 units in the other cameras (60 degrees); the
-pistols (1,200) go at 755 / 981, the M60 (1,800) at 1,133 / 1,472. A demo from a Promod server is shown with Promod's
+the eye in first person (*Field of view* 80: 80 x 1.125; with 85: 856) and 1,226 units in the other
+cameras (60 degrees); the pistols (1,200) go at 755 / 981, the M60 (1,800) at 1,133 / 1,472. A demo from a Promod server is shown with Promod's
 LOD bias by default (*Promod client settings*, below), which adds 1,000 units to each of these: 1,944 / 2,226. Only LOD 0 of a weapon is exported, so it is the one
 drawn up to there; the grenades in flight are drawn at any distance (no LOD distances exported for the projectile
 models). `tools/audit/browser` suite `droppedweapon` checks it on a demo's frames and with a camera around the cut-off.
@@ -260,19 +260,58 @@ sniper scope sways the view (`CG_CalculateView_IdleAngles`, still while the brea
 sway) and the recorder's breath is heard (`weap_sniper_breathin` / `breathout` / `breathgasp`); explosions shake the
 camera (`EV_EARTHQUAKE`: `CG_ShakeCamera`'s scale, radius and duration).
 
-**The game's HUD** (Display: *Game HUD*, on; `js/view3d/hud.js`, the images by `tools/export/hud_export.py`): in
-first person the minimap of Promod's HUD (the compass map turned with the view, teammates, enemies while they fire),
-the ammo (clip | reserve, red when low) with the weapon's name and the grenades, the **hit marker** (the scripts' `damage_feedback` HUD element of
-`_damagefeedback.gsc` - stock and Promod -, its fade, size and place as the server sends them: on every hit the
-recorder lands), the teammate under the crosshair and the use hint - laid out on the game's 640 × 480 screen inside
-the viewer's panels (the hit marker on the screen's centre, as the game). The game's red damage indicators (the
-direction arc, the low health overlay) are left out on purpose; the damage data stays (statistics). The ammo, hit
-marker, hints and the **server's HUD elements** (the scripts' texts, timers and images: the round's messages, Promod's
-banner ...) exist only for the recorder (the demo's player state). The text is in the game's fonts; the strings are the
-game's, with English written by hand over the German install for what the HUD shows (`STRINGS_EN` in `hud_export.py`).
-The minimap shows the objectives (bomb sites, the bomb, its carrier), the view the scripts' waypoints, at the screen's
-edge with an arrow when out of view. The game's messages stand lower left (obituaries, bomb messages; the viewer's kill
-feed gives way to them in first person), "You killed" / "Killed by" under the centre. The video export draws the HUD into its frames.
+**The game's HUD** (Display: *Game HUD*, on; `js/view3d/hud.js`, the images and strings by `tools/export/hud_export.py`):
+in first person the HUD of Promod's `ui_mp/hud.menu` - the one compiled into the demos' own `mod.ff` - over the stock client
+code, every item where the engine puts it: its rect in the 640 × 480 virtual screen (`js/view3d/hudConfig.js` `MENU`, with
+the menu's line of each) through one placement, `js/view3d/scrPlace.js`, a copy of the engine's `ScrPlace_ApplyX / Y /
+Rect` (`client/screen_placement.cpp`): the scale `min(h × 4/3, w) / 640` across and `h / 480` down - square on any screen at
+least as wide as 4:3 - and the alignments left / centre / right / top / bottom / fullscreen / sub-screen / no-scale /
+centre-of-the-safe-area. The viewer's own controls (rail, score, drawer, the playback bar) are the engine's *safe area*: the
+HUD keeps its size, the items at an edge move clear of them; the video export has none - the game's layout. Wide windows
+keep the square HUD (the game's windowed mode; not the stock game's stretched 21:9 fullscreen); the field of view changes
+nothing of it (the HUD of both presets is the same picture, pixel for pixel - `fovsizes` checks it). In the engine's order
+(`CG_Draw2D`):
+- the **teammates' names** over their heads (`CG_DrawFriendlyNames`: bigFont in screen pixels, scaled down from 256 to 1,024
+  units, Promod's team green `g_TeamColor_MyTeam` 0.6 0.8 0.6, only while the head is seen - nothing in the way - fading out
+  over 1.5 s; the view's name labels of the teammates give way to them; the rank icon is not drawn). Promod turns the
+  crosshair names (`cg_drawCrosshairNames 0`) and the red crosshair over an enemy (`cg_crosshairEnemyColor 0`) off - the
+  crosshair over a teammate turns Promod's green;
+- the **server's HUD elements** (the scripts' texts, values, timers and images of the player state - the round's messages,
+  Promod's strat time and ready-up, the plant / defuse bar, score popups, the **hit marker**: `_damagefeedback.gsc`'s
+  `damage_feedback`, its fade, size and place as the server sends them): `GetHudElemInfo`'s fonts (chosen by the size × the
+  vertical scale twice, an IW3 quirk), their colours and fades, moves and scale changes, the glow (`glowColor` × 0.1, four
+  enlarged copies added), the **pulse** (`setPulseFX`: typed out with a random letter at the end, decayed letter by letter
+  with the engine's random numbers - its "decode" characters are drawn as random letters), `^7` back to the element's own
+  colour, a `[{+command}]` as the key (the game's default binds - `default_mp_controls.cfg` -, localized: "Space", "G or
+  Middle Mouse");
+- the **hints**: the use hint (the trigger's text and icon; a weapon on the ground "Press F to swap for M4 Carbine" with its
+  HUD icon under it, CoD1 style), the mantle hint, the invalid command hint ("No Frag Grenades Remaining", "Can't Stand
+  Here": blinking for 1.8 s);
+- the **compass** (the compass map turned with the view, the teammates, the enemies while they fire, the objectives - bomb
+  sites, the bomb, its carrier); Promod's **round timer** (`secondsascountdown(timeleft())` from the game's end time:
+  white, orange under 60 s, red with a tenth under 30 s or while the bomb ticks) and the bomb's icon;
+- the **ammo**: clip `%2i`, reserve `%3i`, `|` between (`CG_DrawPlayerAmmoValue`: the reserve red when low, a low clip
+  flashing red every 800 ms), the grenades' icons and counts (an empty one's count red), the **weapon's name** for 1.8 s after
+  a selection (its last 0.7 s fading); Promod's **alive counts** (`self_alive` / `opposing_alive`, green and red);
+- "You killed" / "Killed by" 180 under the centre, the kill feed lower left (obituaries, bomb messages), the bold messages
+  over the centre; the foreground elements last;
+- the **chat** the server sent the recorder (`CG_DrawChatMessages`: all and team chat, localized - quick messages too -, cut
+  into lines of 53 characters, 8 lines over 5 / 204, 12 s each, on the game's colour bars in the line's colour);
+- Promod's **ready-up panel** (its `fullscreenmap` menu: "Waiting On" with the count, the recorder's status Ready / Not
+  Ready, his kills in the ready-up - from the server's `self_ready` / `waiting_on` / `self_kills`);
+- **"Following"** and the player's name at the top while the recorder watches a teammate (`CG_DrawFollow`; the English
+  string is "SPECTATING").
+The ammo, hints and the server's elements exist only for the recorder (the demo's player state); while he watches a teammate
+the game hides the ammo and the hints (`spectatingclient()`) - so does the HUD. The text is the game's fonts (the 512 × 1024
+atlas, as sharp as the game's) and strings (English; `STRINGS_EN` in `hud_export.py` only where the zones lack one). The
+**overlays** of the engine, from the recorder's player state: the hit's **red flash** (`CG_DrawFlashDamage`: 500 ms, by the
+view kick), the **damage arcs** (`hit_direction` around the crosshair, turned to where each hit came from - the player state's
+`damageYaw`, ±10° at random as the game - 8 slots, 2 s, none in a scope; checked against the CODTV demo's shooters: within 9°),
+the **low health overlay** (`overlay_low_health` under 35 % health, pulsing as `CG_PulseLowHealthOverlay`: 1, 0.7, 0.6 over
+150 / 320 / 400 ms, weaker pulses as the health comes back), the **flashbang's white screen** (the "flashed" shell shock,
+fading out over its last 3.5 s; the game's afterimage of the moment of the flash is not drawn) and the **grenade warning** (a
+frag grenade at rest within its range: its icon - the throw back icon while the use hint offers it - and a pointer 50 units
+from the crosshair, pulsing). The video export draws the HUD into its frames.
 
 **Promod demos** (`mod` / `fs_game` / `promodVersion` name Promod): the numbers and effects of Promod's weapon files
 (`cod4-promod_x/weapons/mp`, exported into `viewmodels.json` as the differences) - no crosshair colours, no muzzle
@@ -282,9 +321,23 @@ decals, the car glass - `_fx/common.json` → `promod.emptyFx`) draw nothing; Pr
 `promod_defused`, `promod_destroyed`, its bomb plant / defuse sound - `_sound/aliases.json` → `promod`) play instead of
 the stock ones; stock demos use the stock files.
 
-The first-person camera follows the engine (`js/view3d/pov.js`, all values in one place): `cg_fov` 80 x `cg_fovScale` 1.125 = 90, the
-horizontal fov of a 4:3 screen, so 73.74° vertical at every aspect ratio, 106.26° horizontal at 16:9; aiming multiplies the weapon's
-`adsZoomFov` by the same 1.125; the gun uses the same projection, as in the game. Without a view model for a
+The first-person camera follows the engine (`js/view3d/pov.js`, all values in one place; `CG_GetViewFov` / `CG_UpdateFov`,
+`cg_view_mp.cpp`): `cg_fov` x `cg_fovScale` 1.125 is the horizontal fov of a 4:3 screen - the height stays, a wider screen
+sees more at the sides; aiming, the weapon's `adsZoomFov` takes the place of `cg_fov` over the end of the sights'
+transition, times the same 1.125; the gun uses the same projection, as in the game (only its near plane differs).
+**Field of view** (Camera popover, remembered; default 80; `?fov=85`) is `cg_fov`, which a demo never records (an archived
+client dvar the server is not told):
+
+| Field of view | cg_fov x 1.125 | vertical | 4:3 | 16:10 | 16:9 |
+|---|---|---|---|---|---|
+| 80 | 90° | 73.74° | 90.00° | 100.39° | 106.26° |
+| 85 | 95.63° | 79.22° | 95.63° | 105.87° | 111.59° |
+
+80 is the top of the stock game's range (65 to 80) and of Promod's menu; 85 needs a CoD4X client, which raises the top to
+90 - Promod does not check `cg_fov`. Full zoom is the same with both (the weapon's zoom replaces `cg_fov`: an M4 56.25°
+across 4:3); they differ over the zoom's transition. The switch is live: the camera, the gun, the crosshair's gap, the
+waypoints and the models' LOD distances follow with the next frame. A video export keeps the preset it started with; one
+chosen during it applies when it ends. Without a view model for a
 weapon its world model is drawn ahead of the eye (none of the demos' 13 weapons needs it).
 
 **X-Ray** (Display popover or key `X`, remembered): *Off*, *Players* - the living players behind walls,
@@ -390,10 +443,10 @@ above. *Models* draws each player's real character:
   mp_citystreets, first person: 3 % / 0 % / 15 % more triangles) but no shadow passes: the frame took 4 to 8 % less
   time in Chrome and 4 to 5 % less in Firefox.
   The defaults: Game lighting, sun shadows on, specular lighting off, effects Demo only, POV weapon and crosshair on,
-  antialiasing on, render scale 100 %, Promod client settings on
+  antialiasing on, render scale 100 %, Promod client settings on, and the Camera popover's field of view 80
   (`js/app/defaults.js`, with those of the Display popover; *Reset to defaults* in both popovers goes back to them).
   The same in the URL, which wins for that page: `?lighting=scene`, `?shadows=off`, `?fx=all` (`ambient`, `demo`, `off`),
-  `?antialias=off`, `?scale=75` (`50`), `?promod=off`;
+  `?antialias=off`, `?scale=75` (`50`), `?promod=off`, `?fov=85`;
   `?maps=off` drops the normal / specular maps. `?shadows=off` drops the
   shadow maps (the sun's near and far partition, and the lamps' maps: the 4 lamps the game would
   pick, faded in and out like the game). The light grid is read as the game reads it: its full 56-colour block per grid
@@ -1241,8 +1294,9 @@ js/view3d/               view3d (scene, loop, Camera / Display / Graphics popove
                          crosshair, scope, ADS zoom), viewanim (its state at a demo time from
                          the player state or the events), pov (the first-person view's dvars - cg_fov,
                          cg_fovScale, cg_gun_x / y / z - and the engine's fov), hud (the game's HUD in
-                         first person), ammo (the HUD's ammo as the game keeps it), hudtext (the game's
-                         fonts and strings), hudConfig (the HUD's dvars), hudFrame (the HUD canvas is
+                         first person), scrPlace (the engine's screen placement: every HUD item's place),
+                         ammo (the HUD's ammo as the game keeps it), hudtext (the game's
+                         fonts and strings), hudConfig (the HUD's menu rects, colours and dvars), hudFrame (the HUD canvas is
                          drawn only when its picture changes), tracers (the bullet tracers),
                          panelBlur (the blur behind the viewer's glass panels, drawn into the frame in Firefox),
                          worldWeapons (dropped weapons, grenades in flight), audit

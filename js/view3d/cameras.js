@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { forward } from './actors.js';
-import { FP_FOV } from './pov.js';
+import { fpFov } from './pov.js';
 
 export const MODES = [['orbit', 'Orbit'], ['free', 'Free fly'], ['follow', 'Follow player'], ['fp', 'First person']];
 const PINCH_FLY = 0.004;                // seconds of flight per pixel of a two-finger spread
@@ -53,7 +53,7 @@ export class Cameras {
       this.orbit.target.copy(this.camera.position).addScaledVector(d, 600);
     }
     if (mode === 'follow') this.followLast = null;
-    this.camera.fov = mode === 'fp' ? FP_FOV : 60;
+    this.camera.fov = mode === 'fp' ? fpFov() : 60;
     this.camera.updateProjectionMatrix();
     this.onChange();
   }

@@ -179,6 +179,11 @@ select { appearance: none; -webkit-appearance: none; height: 32px; padding: 0 24
 select option, select optgroup { background: var(--solid); color: var(--text); }
 select:focus, .search:focus { outline: none; border-color: var(--line-2); }
 .sel select { background-color: transparent; border: 0; }
+/* a select row with a segmented control as its value (the Camera popover's Field of view) */
+.sel.seg-row { cursor: default; padding-right: 2px; }
+.sel .mseg { flex: none; width: 104px; background: transparent; padding: 0; }
+.sel .mseg button { padding: 5px 4px; }
+.mseg button:disabled { opacity: .45; cursor: default; }
 /* range slider */
 input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; margin: 0; cursor: pointer; }
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--switch-off); }

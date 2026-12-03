@@ -37,7 +37,8 @@ export const DEFAULTS = {
     marks: 'on',             // 'on' / 'off' (Impact marks: the game's fx_marks)
     antialias: 'on',         // 'on' / 'off' (Antialiasing: 4x multisampling of the 3D picture)
     scale: '100',            // '100' / '75' / '50' (Render scale: per cent of the view's pixels in each direction)
-    promod: 'on'             // 'on' / 'off' (Promod client settings: its LOD bias and no shadow maps, for a Promod demo)
+    promod: 'on',            // 'on' / 'off' (Promod client settings: its LOD bias and no shadow maps, for a Promod demo)
+    fov: '80'                // '80' / '85' (Field of view: the first-person camera's cg_fov, x cg_fovScale 1.125 - the Camera popover)
   }
 };
 

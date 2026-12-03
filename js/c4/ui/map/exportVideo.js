@@ -323,7 +323,7 @@
     let x = 16;
     for (const [txt, col] of parts) { g.fillStyle = col; g.fillText(txt, x, 38); x += g.measureText(txt).width; }
     // lower left: the game's kill feed, in the frame's pixels
-    if (kf) { g.setTransform(1, 0, 0, 1, 0, 0); kf.feed.draw(g, t, { h: g.canvas.height, pov: app.povAt(t), assets: kf.assets }); }
+    if (kf) { g.setTransform(1, 0, 0, 1, 0, 0); kf.feed.draw(g, t, { w: g.canvas.width, h: g.canvas.height, pov: app.povAt(t), assets: kf.assets }); }
     g.restore();
   }
 

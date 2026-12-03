@@ -190,6 +190,10 @@ C4.define('collect', function (C4) {
       // perks, spreadOverride, spreadOverrideState] per snapshot
       psAim: [],
       psHud: [],                    // 3D viewer: the recorder's HUD state per snapshot (see doPlayerState)
+      // 3D viewer: the events that show the HUD's invalid command hint (CG_SetInvalidCmdHint, cgame/cg_event.cpp): [t, client,
+      // event, eventParm] - EV_STANCE_FORCE_CROUCH / PRONE (7 / 8, parm 1 stand / 2 crouch blocked), EV_NO_FRAG_GRENADE_HINT (67),
+      // EV_NO_SPECIAL_GRENADE_HINT (68)
+      cmdHints: [],
       psHudRef: [],                 // 3D viewer: per psHud row its entry of hudStates
       psObjRef: [],                 // 3D viewer: per psHud row its entry of objStates
       objStates: [],                // 3D viewer: the compass objectives: [[x, y, z, icon, entNum, teamNum], ...]
@@ -243,6 +247,7 @@ C4.define('collect', function (C4) {
       if (isSoundEvent(ev)) addTime(c.sounds, cl, t);
       if (isSndPlayerEvent(ev)) c.sndEvents.push([t, cl, ev, parm | 0, weapon | 0, quiet ? 1 : 0]);
       if (ev >= WEAP_EVENTS_FIRST && ev <= WEAP_EVENTS_LAST) c.weapEvents.push([t, cl, ev, parm | 0, weapon | 0]);
+      if (((ev === 7 || ev === 8) && (parm === 1 || parm === 2)) || ev === 67 || ev === 68) c.cmdHints.push([t, cl, ev, parm | 0]);
     };
     const loopRec = new Map();           // entity number -> current loop sound record (3D viewer)
     let prevPsSeq = null, prevPsEvClient = -1;

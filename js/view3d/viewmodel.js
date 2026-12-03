@@ -21,9 +21,10 @@ import * as THREE from 'three';
 import { toLocal } from './characters.js';
 import { gridLit, objectLighting, setObjectLighting } from './lighting.js';
 import { weaponModelName, isPromod } from './actors.js';
+import { COLORS, CLIENT } from './hudConfig.js';
 import { ViewAnimator } from './viewanim.js';
 import { loadTexture } from './mapLoader.js';
-import { CG_GUN_X, CG_GUN_Y, CG_GUN_Z, FP_FOV, R_ZNEAR_DEPTHHACK, verticalFov, viewFov } from './pov.js';
+import { CG_GUN_X, CG_GUN_Y, CG_GUN_Z, fpFov, R_ZNEAR_DEPTHHACK, verticalFov, viewFov } from './pov.js';
 
 const IDENTITY = new THREE.Matrix4();
 const D2R = Math.PI / 180;
@@ -36,9 +37,9 @@ const MODEL_TO_CAMERA = new THREE.Quaternion().setFromRotationMatrix(new THREE.M
 // the world model of a weapon without a view model: grip ahead of the eye, low right (model space)
 const FALLBACK_OFFSET = new THREE.Vector3(14, -6, -8);
 // the crosshair as CG_DrawCrosshair draws it (cg_draw_reticles.cpp; sizes in the game's 640 x 480 screen):
-// cg_crosshairAlpha 1, cg_crosshairAlphaMin 0.5, the team colours g_TeamColor_MyTeam / EnemyTeam
+// cg_crosshairAlpha 1, cg_crosshairAlphaMin 0.5; the team colours g_TeamColor_MyTeam / EnemyTeam and cg_crosshairEnemyColor of
+// the demo's server (hudConfig.js: Promod's, else the stock game's)
 const CROSSHAIR_ALPHA = 1, CROSSHAIR_ALPHA_MIN = 0.5;
-const MY_TEAM = [0.4, 0.6, 0.85], ENEMY_TEAM = [0.75, 0.25, 0.25];
 
 // the viewer's own rules on top of the game's (AllowedToDrawCrosshair hides neither; the weapon files give the scoped
 // rifles reticle_side_small too): no crosshair while sprinting, none for the scoped rifles at the hip
@@ -226,7 +227,7 @@ export class ViewModel {
   /** the first-person camera's vertical field of view (deg): pov.js, the weapon's zoom over the end of the sights' transition */
   fov() {
     const st = this.state, P = st && st.entry && st.entry.params;
-    if (!this.enabled || !P || !P.adsZoomFov || !(st.ads > 0)) return FP_FOV;
+    if (!this.enabled || !P || !P.adsZoomFov || !(st.ads > 0)) return fpFov();
     return verticalFov(viewFov({ zoomFov: P.adsZoomFov, frac: Math.min(1, st.ads), zoomFrac: (st.adsIn ? P.adsZoomInFrac : P.adsZoomOutFrac) || 0.5 }));
   }
 
@@ -494,7 +495,9 @@ export class ViewModel {
     if (show && P.crosshairColorChange) {
       const f = st.weapFlags;
       const who = f != null ? (f & 8 ? 'friend' : f & 0x10 ? 'enemy' : null) : this.aimTarget && this.aimTarget(st, P.enemyCrosshairRange || 0);
-      if (who === 'friend') color = MY_TEAM; else if (who === 'enemy') color = ENEMY_TEAM;
+      // (a teammate: g_TeamColor_MyTeam - Promod's green; an enemy only with cg_crosshairEnemyColor, which Promod turns off)
+      const C = COLORS[this.promod ? 'promod' : 'stock'], enemyColor = CLIENT[this.promod ? 'promod' : 'stock'].cg_crosshairEnemyColor;
+      if (who === 'friend') color = C.myTeam; else if (who === 'enemy' && enemyColor) color = C.enemyTeam;
     }
     const alpha = (1 - zoom) * CROSSHAIR_ALPHA;
     if (alpha < 0.01) show = false;
