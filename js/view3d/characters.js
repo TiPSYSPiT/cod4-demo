@@ -12,7 +12,7 @@ import { blendOptions, coverageOptions } from './blend.js';
 import { matInfo } from './matinfo.js';
 import { gridLit, objectLighting, materialShading } from './lighting.js';
 import { SHADOW_LAYER } from './shadows.js';
-import { fetchVersioned } from './data.js';
+import { fetchVersioned, sharedJSON } from './data.js';
 
 const BASE = 'maps3d/_characters/';
 const D2R = Math.PI / 180;
@@ -174,12 +174,11 @@ export class CharacterLibrary {
     this.models = new Map();           // name -> Promise<model>
     this.index = null;
   }
-  async available() {
-    if (!this.index) {
-      try { const r = await fetchVersioned(this.base + 'index.json'); this.index = r.ok ? await r.json() : {}; }
-      catch (err) { this.index = {}; }
-    }
-    return this.index;
+  /** index.json -> {name: entry} ({} when it does not load): one request however many ask while it is on its way (the
+   *  effects ask every frame for a model not loaded yet), shared with the hit boxes (data.js sharedJSON) */
+  available() {
+    if (!this.indexReady) this.indexReady = sharedJSON(this.base + 'index.json').catch(() => ({})).then(j => (this.index = j || {}));
+    return this.indexReady;
   }
   load(name) {
     if (!this.models.has(name)) {
@@ -192,7 +191,7 @@ export class CharacterLibrary {
   loaded(name) { return this.resolved && this.resolved.get(name) || null; }
   /** weapons.json (format 2): weapon -> its world models by variant and its knife, Promod's apart (null: not exported) */
   async weaponTable() {
-    if (!this.weaponsReady) this.weaponsReady = fetchVersioned(this.base + 'weapons.json').then(r => r.ok ? r.json() : null)
+    if (!this.weaponsReady) this.weaponsReady = sharedJSON(this.base + 'weapons.json')        // (the hit boxes read it too)
       .then(j => j && j.weapons ? j : null).catch(() => null);
     return this.weaponsReady;
   }
@@ -210,8 +209,15 @@ export class CharacterLibrary {
   async _load(name) {
     const idx = await this.available();
     if (!idx[name]) throw new Error('character model ' + name + ' not exported');
-    const meta = await (await fetchVersioned(this.base + idx[name].file)).json();
-    const bin = await (await fetchVersioned(this.base + meta.file)).arrayBuffer();
+    const meta = await sharedJSON(this.base + idx[name].file);           // (the hit boxes read the same file)
+    // (one request per binary: models of several names share one - a car and its destroyed state; the buffer is only read)
+    if (!this.bins) this.bins = new Map();
+    if (!this.bins.has(meta.file)) {
+      const p = fetchVersioned(this.base + meta.file).then(r => r.arrayBuffer());
+      this.bins.set(meta.file, p);
+      p.catch(() => this.bins.delete(meta.file));
+    }
+    const bin = await this.bins.get(meta.file);
     const S = meta.sections;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bin, S.position.offset, S.position.length / 4), 3));

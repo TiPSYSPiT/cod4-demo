@@ -62,7 +62,7 @@
       el('button', { class: 'tb small', onclick: () => root.querySelectorAll('.round-card').forEach(c => { if (c.fill) c.fill(); c.classList.add('open'); }) }, 'Expand all'),
       el('button', { class: 'tb small', onclick: () => root.querySelectorAll('.round-card').forEach(c => c.classList.remove('open')) }, 'Collapse all'),
       el('span', { class: 'spacer' }),
-      el('span', { class: 'muted' }, 'Click a kill or bomb event to open it on the map (2 s before).'));
+      el('span', { class: 'muted' }, 'Click a kill or bomb event to open it on the map (' + C4.ui.jumpText() + ').'));
     const list = el('div', { class: 'rounds' });
     // Only the match rounds are numbered and counted. Rounds before the match (knife round,
     // warm-up) and after the official match end (aftermatch) get their own marked section.

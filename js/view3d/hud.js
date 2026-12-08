@@ -20,7 +20,7 @@
  * menus the game hides then (spectatingclient()) left out; for another player the compass and the names. */
 import { isPromod } from './viewmodel.js';
 import { configStrings, loadHudText } from './hudtext.js';
-import { fetchJSON } from './data.js';
+import { fetchJSONOnce } from './data.js';
 import { loadImage } from '../app/retry.js';
 import { DVARS, PING_HOLD_MS, MENU, COLORS, CLIENT, OVERHEAD, OVERLAYS, READY_UP, CHAT, FOLLOW, hudLayout } from './hudConfig.js';
 import { AmmoBook } from './ammo.js';
@@ -76,7 +76,7 @@ export class GameHud {
     this.enabled = true;
     this.images = new Map();
     this.imgList = null;
-    fetchJSON(BASE + '_hud/hud.json').catch(() => null).then(h => {
+    fetchJSONOnce(BASE + '_hud/hud.json').catch(() => null).then(h => {          // (hudtext.js reads it too: one request)
       this.imgList = (h && h.images) || {};
       for (const [k, v] of Object.entries(this.imgList)) this.image(k, BASE + v.file);
     }).catch(() => { this.imgList = {}; });
@@ -270,7 +270,7 @@ export class GameHud {
     g.save();
     if (row >= 0) this.drawWhiteout(S);                                 // (the flashbang: in the 3D picture, under the HUD)
     if (S.alive && this.txt) this.drawNames(S);                         // CG_UpdatePlayerNames (pm_type < PM_DEAD)
-    if (row >= 0 && this.txt) this.drawChat(S);
+    if (row >= 0 && this.txt && this.chatShown) this.drawChat(S);      // (chatShown: view3d.js drawHud - a video export with the chat on)
     if (row >= 0) { this.drawHitMarker(S); this.drawElems(S, 0); }
     // Menu_PaintAll: hud.menu's menus in their order
     if (row >= 0) { this.drawLowHealth(S); if (S.alive && !S.flashed && !S.spectating) this.drawHealthBar(S); }

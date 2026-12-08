@@ -1,7 +1,7 @@
 /* App shell: file loading (worker), the app facade the UI modules of js/c4/ui expect (they come from the 2D viewer this
- * project started from, with its parser and analysis), the 2D/3D
- * toggle, the rail of view options with its popovers, the drawer, the match-details overlay and
- * keyboard shortcuts. One Replay (shared state) per demo. */
+ * project started from, with its parser and analysis), the 2D/3D toggle, the docked layout (the icon rail and the sidebar
+ * of options, the kill feed column, the status line), the match-details overlay and keyboard shortcuts. One Replay
+ * (shared state) per demo. */
 import { Match } from './match.js';
 import { Replay } from './replay.js';
 import { View2D } from '../view2d/view2d.js';
@@ -23,12 +23,14 @@ const $ = id => document.getElementById(id);
 // dropped once)
 const VIEW_KEY = 'cod4demo.view2';
 migrateSettings();
-const DRAWER_KEY = 'cod4demo.drawer';      // 'open' / 'closed' and '.teams' / '.feed' ('closed': section folded)
+const DRAWER_KEY = 'cod4demo.drawer';      // the kill feed column 'open' / 'closed'; '.teams': the Players section ('closed': folded)
+const SIDEBAR_KEY = 'cod4demo.sidebar';    // the sidebar 'open' / 'closed'
 
 // source: the demo link the shown demo came from ({url, name, autoplay}; demoUrl.js), null for a file; download: the
 // AbortController of a link's download in progress
 const state = { data: null, fileInfo: null, worker: null, loadId: 0, replay: null, view: '3d', rendered: new Set(), detailsTab: 'scoreboard',
-  source: null, download: null };
+  source: null, download: null,
+  parked: null };                    // (the demo open while another one loads: load, show, unparkReplay)
 try { const v = localStorage.getItem(VIEW_KEY); if (v === '2d' || v === '3d') state.view = v; } catch (err) { /* storage blocked */ }
 
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -62,6 +64,8 @@ const fps = {
 
 /* ---- app facade (used by the UI modules of js/c4/ui: scoreboard, rounds, chat, events, popups) ---- */
 const app = {
+  // the player bar's toggles for this visit (replay.js: HUD, Chat, Damage) - kept over another demo, not over a reload
+  session: {},
   get data() { return state.data; },
   playerNode(cl, opts = {}) {
     const d = state.data;
@@ -109,15 +113,16 @@ const app = {
     if (!R || !R.views['3d']) return;
     R.removeView('3d');
     if (state.view === '3d') await setView('3d');
-    const btn = reopen && [...$('rail').querySelectorAll('button')].find(b => b.title.toLowerCase() === reopen);
-    if (btn) btn.click();
+    // (its section unfolded again - not the rail's button, which would also open a hidden sidebar)
+    const sec = reopen && document.querySelector('#side-panels .pop-' + reopen);
+    if (sec) { setSection(sec, true, false); if (!$('sidebar').hidden) sec.scrollIntoView({ block: 'start' }); }
   },
   /** the player seen at t: the selected one, else the demo's own */
   povAt(t) { const R = state.replay; return !R ? null : R.focus != null ? R.focus : R.match.followedAt(t); },
-  /** from the details tabs: close the overlay and jump to 2 s before t */
+  /** from the details tabs: close the overlay and jump to JUMP_BEFORE_MS (2 s) before t */
   gotoMap(t, roundIndex) {
     showDetails(false);
-    if (state.replay) state.replay.gotoEvent(Math.max(0, t - 2000), roundIndex);
+    if (state.replay) state.replay.gotoEvent(Math.max(0, t - C4.mapConfig.JUMP_BEFORE_MS), roundIndex);
   }
 };
 C4.app = app;
@@ -162,7 +167,8 @@ function newTrack(download = null) {
   if (wants3d()) T.watch('world', n => /\/maps3d\/[^/]+\/world\.(json|bin)/.test(n));
   T.attach({ now: $('progress-label'), total: $('progress-total'), fill: $('progress-fill'), steps: $('progress-steps') });
   T.onFinish = () => {
-    if (rail.open && rail.open.p.key === 'info') fillInfo(rail.open.p.node);
+    refreshInfo();
+    if (state.data) fillStatus(state.data);
     console.info('Demo loaded in ' + (T.total / 1000).toFixed(2) + ' s: ' + T.summary());
   };
   return T;
@@ -178,15 +184,20 @@ const exactly = href => new RegExp('^' + href.replace(/[.*+?^${}()|[\]\\]/g, '\\
 async function load(file, source = null, T = null) {
   if (state.download) { state.download.abort(); state.download = null; }       // (a file opened while a link downloads)
   if (state.worker) { state.worker.terminate(); state.worker = null; }         // (a file opened while another one is parsed)
+  // the demo open now is kept - paused, hidden - until the new one shows (show), so that Cancel or a file that does not
+  // load brings it back (fail -> unparkReplay); a link's or a file's state of before goes with it
+  if (state.replay && !state.parked) {
+    const R = state.replay;
+    if (R.pb.playing) R.pb.toggle();
+    if (R.view && R.view.hide) R.view.hide();
+    state.parked = { name: $('file-name').textContent, source: state.source, fileInfo: state.fileInfo };
+  }
   state.source = source;
   $('copy-link-btn').hidden = true;
   $('error').hidden = true;
-  clear($('warnings'));
-  closePop();
   $('viewer').hidden = true;
-  for (const id of ['export-btn', 'details-btn', 'view-toggle']) $(id).hidden = true;
+  for (const id of SHOWN_WITH_DEMO) $(id).hidden = true;
   document.body.classList.remove('loaded');
-  if (state.replay) { state.replay.destroy(); state.replay = null; }
   fps.show(false);
   $('dropzone').hidden = true;
   $('progress').hidden = false;
@@ -280,6 +291,8 @@ function fail(message, stack, { hint = null, openButton = false, title = 'Error:
   if (state.track) { state.track.dispose(); state.track = null; }
   progressMode(false);
   $('progress').hidden = true;
+  // a demo was open before this load: it comes back, the message as a note over it
+  if (state.parked && state.replay) return unparkReplay(title + message);
   $('dropzone').hidden = false;
   const box = $('error');
   // (all text nodes: a demo link's address and name are never read as HTML)
@@ -288,6 +301,28 @@ function fail(message, stack, { hint = null, openButton = false, title = 'Error:
   if (openButton) box.append(el('p', { class: 'error-actions' }, el('button', { class: 'tb pri', type: 'button', onclick: () => $('file-input').click() }, 'Open demo')));
   box.classList.toggle('banner-note', title !== 'Error: ');
   box.hidden = false;
+}
+
+/** the demo kept while another one loaded (load) shown again - after a Cancel or a failed load - with the message as a
+ *  dismissible note over the view */
+function unparkReplay(message) {
+  const R = state.replay, p = state.parked;
+  state.parked = null;
+  state.source = p.source;
+  state.fileInfo = p.fileInfo;
+  $('file-name').textContent = p.name;
+  $('error').hidden = true;
+  $('dropzone').hidden = false;
+  $('viewer').hidden = false;
+  for (const id of SHOWN_WITH_DEMO) $(id).hidden = false;
+  $('copy-link-btn').hidden = !state.source;
+  document.body.classList.add('loaded');
+  fps.show(true);
+  if (R.view && R.view.show) R.view.show();
+  R.pb.invalidate();
+  const toast = el('div', { class: 'toast banner-warn', role: 'status' }, el('span', null, message.trim()));
+  toast.append(el('button', { class: 'ib x-btn', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => toast.remove() }, icon('x', 's')));
+  $('warnings').prepend(toast);
 }
 
 /** the progress section's Cancel button: while a demo downloads, is read or parsed */
@@ -307,7 +342,6 @@ async function loadFromLink(p) {
   try { url = checkDemoUrl(p.demoUrl); }
   catch (err) { return failLink(err); }
   const name = demoName(p.name, url);
-  closePop();
   $('error').hidden = true;
   $('dropzone').hidden = true;
   $('progress').hidden = false;
@@ -383,6 +417,11 @@ async function copyLink() {
 
 /* ---- showing a demo ---- */
 function show(data) {
+  // (the demo shown before goes now - load kept it for a Cancel or a failed load)
+  if (state.replay) { state.replay.destroy(); state.replay = null; }
+  state.parked = null;
+  clear($('warnings'));
+  clear($('overview'));
   state.data = data;
   applyTeamColors(data);
   $('progress').hidden = true;
@@ -397,15 +436,15 @@ function show(data) {
   }
   state.info = el('div', { class: 'ov-info' });
   C4.tabs.overview.render($('overview'), app, state.info);
+  fillStatus(data);
   $('viewer').hidden = false;
-  for (const id of ['export-btn', 'details-btn', 'view-toggle']) $(id).hidden = false;
+  for (const id of SHOWN_WITH_DEMO) $(id).hidden = false;
   state.rendered.clear();
   for (const id of ['tab-scoreboard', 'tab-rounds', 'tab-chat', 'tab-events']) clear($(id));
   showDetails(false);
 
   const match = new Match(data, app);
-  const replay = new Replay(match, app, { viewport: $('viewport'), controls: $('controls'), teams: $('teams'), feed: $('feed'), head: $('drawer-head') });
-  $('drawer-head').append(el('button', { class: 'ib', title: 'Hide the panel', 'aria-label': 'Hide panel', onclick: () => setDrawer(false) }, icon('panel')));
+  const replay = new Replay(match, app, { viewport: $('viewport'), controls: $('controls'), teams: $('teams'), feed: $('feed'), head: $('drawer-head'), filters: $('feed-filters'), count: $('feed-count') });
   state.replay = replay;
   if (state.scores) state.scores.destroy();
   state.scores = new ScoresOverlay($('viewport'), replay);   // the scoreboard while Tab is held
@@ -416,7 +455,9 @@ function show(data) {
   fps.show(true);
   // deep link: ?view=2d|3d&t=<match time in seconds>&focus=<player name>
   const q = new URLSearchParams(location.search);
-  if (q.get('t') != null) replay.seek(Number(q.get('t')) * 1000);
+  // (only a number: ?t=abc or ?t= leaves the playback at the start)
+  const linkT = q.get('t') != null && q.get('t').trim() !== '' ? Number(q.get('t')) : NaN;
+  if (Number.isFinite(linkT)) replay.seek(linkT * 1000);
   if (q.get('focus')) { const p = data.players.find(x => x.cleanName.toLowerCase().includes(q.get('focus').toLowerCase())); if (p) replay.setFocus(p.client); }
   const viewSet = setView(q.get('view') === '3d' || q.get('view') === '2d' ? q.get('view') : state.view);
   // a demo link: "Copy link", and with autoplay=1 the playback starts once the view is there
@@ -521,72 +562,87 @@ function showViewError(text) {
   box.hidden = false;
 }
 
-/* ---- the rail: the view options as icon buttons, each with a popover (one open at a time) ----
- * panels: {key, title, hint, icon, node} - the Layers panel of the replay (both views) and the active
- * view's own (2D: the heatmap, which brings its own button and popover: custom; 3D: Camera, Display,
- * Graphics); the info popover (match facts, map details, shortcuts) at the end. */
-const rail = { open: null, pops: [] };
+/* ---- the rail and the sidebar: the view options as sections of the sidebar, the rail's icon buttons jump to them ----
+ * panels: {key, title, hint, icon, node} - the Layers panel of the replay (both views) and the active view's own (2D: the
+ * heatmap, whose panel heatPanel.js builds: custom; 3D: Camera, Display, Graphics); the info section (match facts, map
+ * details, shortcuts) at the end. The Players section (the team cards, replay.js) is part of the page. A section's class
+ * pop-<key> names it (the tests, app.reload3d). A section's folding is kept while the page is open (the Players section's
+ * is remembered: DRAWER_KEY.teams). */
+const SHOWN_WITH_DEMO = ['export-btn', 'details-btn', 'view-toggle', 'sidebar-btn', 'drawer-open'];
+const rail = { info: null, folded: new Map() };   // (an option section's folding for this visit; at the start only Layers is open)
 function renderRail() {
-  const R = state.replay, box = $('rail');
-  closePop();
+  const R = state.replay, box = $('rail'), side = $('side-panels');
   clear(box);
-  for (const p of rail.pops) p.remove();
-  rail.pops = [];
-  rail.custom = null;
+  // (the sections of the view shown before go; their panels stay with their view - the 2D heatmap's is docked again when 2D shows)
+  side.replaceChildren();
+  rail.info = null;
+  addRailItem({ key: 'teams', title: 'Players', icon: 'users' }, $('sec-teams'));
   const panels = [R.layersPanel, ...((R.view && R.view.panels) || [])];
-  for (const p of panels) addRailItem(p);
+  for (const p of panels) addRailItem(p, addSection(p));
+  const info = { key: 'info', title: 'Match info', hint: 'and shortcuts', icon: 'info', node: el('div', { class: 'pop-body' }), fill: fillInfo };
+  rail.info = { p: info, sec: addSection(info) };
   box.append(el('hr'));
-  addRailItem({ key: 'info', title: 'Match info', hint: 'and shortcuts', icon: 'info', node: el('div', { class: 'pop-body' }), fill: fillInfo });
+  addRailItem(info, rail.info.sec);
+  box.append(el('span', { class: 'grow' }),
+    el('button', { class: 'ib', title: 'Sidebar (S)', 'aria-label': 'Toggle the sidebar', onclick: () => setSidebar($('sidebar').hidden) }, icon('sidebar')));
+  refreshInfo();
   R.exportBtn.hidden = !(R.view && R.view.exportVideo);
 }
 
-function addRailItem(p) {
-  const box = $('rail');
-  if (p.custom) {                                      // (its own button and popover: heatPanel.js)
-    box.append(p.custom.button);
-    rail.custom = p.custom;
-    return;
+/** a panel as a section of the sidebar: a header that folds it, the panel's own controls below */
+function addSection(p) {
+  let node = p.node;
+  if (p.custom) {                                      // (the heatmap: heatPanel.js builds a popover - docked here instead)
+    node = p.custom.panel;
+    node.classList.remove('pop', 'glass');
+    node.hidden = false;
   }
-  const pop = el('div', { class: 'pop glass pop-' + p.key, role: 'dialog', 'aria-label': p.title, hidden: true },
-    el('h4', null, p.title, p.hint ? el('span', null, p.hint) : null));
-  pop.append(p.node);
-  const btn = el('button', { class: 'ib', title: p.title, 'aria-label': p.title, 'aria-expanded': 'false', 'aria-haspopup': 'dialog',
-    onclick: () => (rail.open && rail.open.btn === btn ? closePop() : openPop(btn, pop, p)) }, icon(p.icon));
-  box.append(btn);
-  $('viewport').append(pop);
-  rail.pops.push(pop);
+  const h = el('button', { class: 'sec-h', type: 'button', 'aria-expanded': 'true' }, p.title, p.hint ? el('small', null, p.hint) : null, el('span', { class: 'grow' }), icon('chev', 's'));
+  const sec = el('div', { class: 'sec side-sec pop-' + p.key, role: 'region', 'aria-label': p.title }, h, el('div', { class: 'sec-body' }, node));
+  h.addEventListener('click', () => {
+    const open = sec.classList.contains('closed');
+    setSection(sec, open);
+    if (open) sec.scrollIntoView({ block: 'start' });
+  });
+  if (rail.folded.has(p.key) ? rail.folded.get(p.key) : p.key !== 'layers') setSection(sec, false, false);
+  $('side-panels').append(sec);
+  return sec;
 }
 
-function openPop(btn, pop, p) {
-  closePop();
-  if (rail.custom && rail.custom.close) rail.custom.close();
-  if (p.fill) p.fill(p.node);
-  pop.hidden = false;
-  btn.classList.add('on');
-  btn.setAttribute('aria-expanded', 'true');
-  rail.open = { btn, pop, p };
+/** a rail button: opens the sidebar and the section, and brings it into view; on an open section (sidebar shown) a
+ *  second click folds it. Its aria-expanded says whether its section is open and shown (syncRail) */
+function addRailItem(p, sec) {
+  if (!sec.id) sec.id = 'sec-' + p.key;
+  const b = el('button', { class: 'ib', title: p.title, 'aria-label': p.title, 'aria-controls': sec.id, 'aria-expanded': 'false', onclick: () => {
+    if (!$('sidebar').hidden && !sec.classList.contains('closed')) { setSection(sec, false); return; }
+    if ($('sidebar').hidden) setSidebar(true);
+    setSection(sec, true);
+    if (p.fill) p.fill(p.node);
+    sec.scrollIntoView({ block: 'start' });
+  } }, icon(p.icon));
+  b.railSec = sec;
+  $('rail').append(b);
+  syncRail();
 }
-/** refocus: back to the rail button (Esc from the keyboard) */
-function closePop(refocus = false) {
-  const o = rail.open;
-  if (!o) return;
-  o.pop.hidden = true;
-  o.btn.classList.remove('on');
-  o.btn.setAttribute('aria-expanded', 'false');
-  rail.open = null;
-  if (refocus) o.btn.focus();
+/** the rail buttons' state: expanded while their section is open in a shown sidebar */
+function syncRail() {
+  const shown = !$('sidebar').hidden;
+  for (const b of $('rail').querySelectorAll('button')) if (b.railSec) b.setAttribute('aria-expanded', String(shown && !b.railSec.classList.contains('closed')));
 }
-// a click outside the open popover (and its button) or Escape closes it
-document.addEventListener('mousedown', e => { const o = rail.open; if (o && !o.pop.contains(e.target) && !o.btn.contains(e.target)) closePop(); }, true);
-// the info popover follows the map details while open (loading progress, warnings)
-InfoHint.onChange = () => { const o = rail.open; if (o && o.p.key === 'info') fillInfo(o.p.node); };
+
+/** the info section follows the map details while it is open (loading progress, warnings) */
+function refreshInfo() {
+  const o = rail.info;
+  if (o && !o.sec.classList.contains('closed')) fillInfo(o.p.node);
+}
+InfoHint.onChange = refreshInfo;
 
 /** the info popover: the match facts (overview.js), the active view's map details, the shortcuts */
 function fillInfo(node) {
   const R = state.replay, v = R && R.view;
-  const keys = [['Space', 'Play / pause'], ['← / →', '5 s back / forward'], ['Tab', 'Hold for the scoreboard'], ['V', 'Switch 2D / 3D'], ['I / O', 'Export range start / end'], ['F', 'Fullscreen (not in the free camera)'], ['Esc', 'Close a popover or dialog']];
+  const keys = [['Space', 'Play / pause'], ['← / →', '5 s back / forward'], ['Shift + ← / →', 'Previous / next round'], ['− / +', 'Slower / faster'], ['M', 'Mute (3D)'], ['H', 'HUD on / off'], ['T', 'Chat on / off'], ['G', 'Damage (hits) on / off'], ['Tab', 'Hold for the scoreboard'], ['V', 'Switch 2D / 3D'], ['S / K', 'Sidebar / kill feed'], ['I / O', 'Export range start / end'], ['F', 'Fullscreen (not in the free camera)'], ['Esc', 'Close a dialog']];
   if (v && v.key === '2d') keys.push(['Q / E', 'Rotate the map'], ['Wheel / drag', 'Zoom / pan, double-click: reset']);
-  if (v && v.key === '3d') keys.push(['C', 'Cycle the camera'], ['X', 'X-Ray: off / players / players + names'], ['W A S D, R / F', 'Free camera: move, up / down (Shift: fast)']);
+  if (v && v.key === '3d') keys.push(['C', 'Cycle the camera'], ['X', 'X-ray: off / players / players + names'], ['W A S D, R / F', 'Free camera: move, up / down (Shift: fast)']);
   const text = v && v.info ? v.info.text : '';
   const L = state.track && state.track.finished && state.track.total != null && R && R.loadTrack === state.track ? state.track : null;
   node.replaceChildren(state.info,
@@ -596,17 +652,68 @@ function fillInfo(node) {
       el('dl', { class: 'keys' }, keys.map(([k, what]) => [el('dt', null, el('kbd', null, k)), el('dd', null, what)]))));
 }
 
-/* ---- the drawer (teams, kill feed): hidden / shown, its sections folded; remembered ---- */
-function setDrawer(open) {
-  $('viewport').classList.toggle('drawer-off', !open);
-  $('drawer').hidden = !open;
-  $('drawer-open').hidden = open;
-  try { localStorage.setItem(DRAWER_KEY, open ? 'open' : 'closed'); } catch (err) { /* not stored */ }
+/** the status line under the player bar: what the demo is, in numbers */
+function fillStatus(d) {
+  const m = d.meta, played = d.rounds.filter(r => r.kind === 'round').length, kills = d.kills.length;
+  const hs = kills ? Math.round(100 * d.kills.filter(k => k.headshot).length / kills) + ' %' : '-';
+  // (the players of the two teams; without teams - free-for-all - every player with positions)
+  const inTeams = d.players.filter(p => p.team === 'A' || p.team === 'B').length;
+  const players = inTeams || d.players.filter(p => d.positions && d.positions[p.client]).length;
+  const L = state.track && state.track.finished && state.track.total != null ? state.track : null;
+  const item = (v, label) => el('span', null, el('b', null, String(v)), ' ' + label);
+  $('status').replaceChildren(
+    el('span', { class: 'ok' }, '● parsed'),
+    item(played, played === 1 ? 'round' : 'rounds'), item(kills, kills === 1 ? 'kill' : 'kills'), el('span', null, 'HS ', el('b', null, hs)), item(players, 'players'),
+    el('span', { class: 'grow' }),
+    el('span', null, (m.mapDisplay || m.map || '?') + ' · ' + (m.gametypeDisplay || m.gametype || '?')),
+    m.protocolLabel ? el('span', null, m.protocolLabel) : '',
+    L ? el('span', null, 'loaded in ' + (L.total < 1000 ? Math.round(L.total) + ' ms' : (L.total / 1000).toFixed(1) + ' s')) : '');
 }
-function setSection(sec, open) {
+
+/* ---- the sidebar and the kill feed column: shown / hidden, remembered; the sections folded ---- */
+const storeKey = (key, v) => { try { localStorage.setItem(key, v); } catch (err) { /* not stored */ } };
+const storedKey = key => { try { return localStorage.getItem(key); } catch (err) { return null; } };
+/* A narrow window (css: under 1100 px the sidebar and the kill feed open over the view, not beside it): both start closed
+ * there, one at a time opens (its button, S / K, a rail button) and a tap on the view closes it. Their remembered states
+ * are the wide window's - a narrow window neither reads nor changes them; back to a wide window they are as remembered. */
+const NARROW = window.matchMedia ? window.matchMedia('(max-width: 1099px)') : null;
+const narrow = () => !!(NARROW && NARROW.matches);
+/** store: remember the choice (the default on a wide window) */
+function setDrawer(open, store = !narrow()) {
+  if (open && narrow() && !$('sidebar').hidden) setSidebar(false);
+  $('viewer').classList.toggle('kf-off', !open);
+  $('drawer').hidden = !open;
+  $('drawer-open').classList.toggle('on', open);
+  $('drawer-open').setAttribute('aria-pressed', String(open));
+  if (store) storeKey(DRAWER_KEY, open ? 'open' : 'closed');
+}
+function setSidebar(open, store = !narrow()) {
+  if (open && narrow() && !$('drawer').hidden) setDrawer(false);
+  $('viewer').classList.toggle('sb-off', !open);
+  $('sidebar').hidden = !open;
+  $('sidebar-btn').classList.toggle('on', open);
+  $('sidebar-btn').setAttribute('aria-pressed', String(open));
+  syncRail();
+  if (store) storeKey(SIDEBAR_KEY, open ? 'open' : 'closed');
+}
+/** the panels for the window's width now: closed on a narrow window, as remembered on a wide one */
+function panelsForWidth() {
+  if (narrow()) { setSidebar(false, false); setDrawer(false, false); }
+  else { setSidebar(storedKey(SIDEBAR_KEY) !== 'closed', false); setDrawer(storedKey(DRAWER_KEY) !== 'closed', false); }
+}
+/** store: by the viewer (a click); the Players section's state is remembered, the others' for this visit. The option
+ *  sections are an accordion: one open at a time (the Players section, the live team list, is not one of them) */
+function setSection(sec, open, store = true) {
+  if (open && sec.id !== 'sec-teams') for (const o of $('side-panels').children) if (o !== sec && !o.classList.contains('closed')) setSection(o, false, store);
   sec.classList.toggle('closed', !open);
   sec.querySelector('.sec-h').setAttribute('aria-expanded', String(open));
-  try { localStorage.setItem(DRAWER_KEY + '.' + sec.id.replace('sec-', ''), open ? 'open' : 'closed'); } catch (err) { /* not stored */ }
+  syncRail();
+  if (sec.id === 'sec-teams') { if (store) storeKey(DRAWER_KEY + '.teams', open ? 'open' : 'closed'); }
+  else {
+    const key = [...sec.classList].find(c => c.startsWith('pop-'));
+    if (key && store) rail.folded.set(key.slice(4), !open);
+    if (open && rail.info && sec === rail.info.sec) fillInfo(rail.info.p.node);
+  }
 }
 
 /* ---- match details overlay (the tabs of js/c4/ui) ---- */
@@ -644,15 +751,22 @@ function init() {
   $('export-btn').append(icon('json'));
   $('details-close').append(icon('x'));
   $('drawer-open').append(icon('panel'));
+  $('sidebar-btn').append(icon('sidebar'));
   setupFullscreen();
-  $('drawer-open').addEventListener('click', () => setDrawer(true));
+  $('drawer-open').addEventListener('click', () => setDrawer($('drawer').hidden));
+  $('sidebar-btn').addEventListener('click', () => setSidebar($('sidebar').hidden));
+  // the kill feed column's own close button
+  document.querySelector('#drawer .feed-head').append(el('button', { class: 'ib', type: 'button', title: 'Hide the kill feed (K)', 'aria-label': 'Hide panel', onclick: () => setDrawer(false) }, icon('x', 's')));
   const stored = key => { try { return localStorage.getItem(key); } catch (err) { return null; } };
-  setDrawer(stored(DRAWER_KEY) !== 'closed');
-  for (const sec of document.querySelectorAll('.drawer .sec')) {
-    sec.querySelector('.sec-h').append(icon('chev', 's'));
-    sec.querySelector('.sec-h').addEventListener('click', () => setSection(sec, sec.classList.contains('closed')));
-    if (stored(DRAWER_KEY + '.' + sec.id.replace('sec-', '')) === 'closed') setSection(sec, false);
-  }
+  if (narrow()) panelsForWidth();
+  else { setDrawer(stored(DRAWER_KEY) !== 'closed'); setSidebar(stored(SIDEBAR_KEY) !== 'closed'); }
+  if (NARROW) NARROW.addEventListener('change', panelsForWidth);
+  // (a narrow window: a tap on the view closes the panel open over it)
+  $('viewport').addEventListener('pointerdown', () => { if (narrow()) { if (!$('sidebar').hidden) setSidebar(false); if (!$('drawer').hidden) setDrawer(false); } });
+  const teams = $('sec-teams');
+  teams.querySelector('.sec-h').append(icon('chev', 's'));
+  teams.querySelector('.sec-h').addEventListener('click', () => setSection(teams, teams.classList.contains('closed')));
+  if (stored(DRAWER_KEY + '.teams') === 'closed') setSection(teams, false, false);
   const onFiles = files => { if (files && files[0]) load(files[0]); };
   $('file-input').addEventListener('change', e => { onFiles(e.target.files); e.target.value = ''; });
   $('file-input-2').addEventListener('change', e => { onFiles(e.target.files); e.target.value = ''; });
@@ -680,7 +794,7 @@ function init() {
   const tabFree = () => {
     const ae = document.activeElement, tag = (ae && ae.tagName) || '';
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (ae && ae.isContentEditable)) return false;
-    if (rail.open || !$('details').hidden || document.querySelector('dialog[open], .modal:not([hidden])')) return false;
+    if (!$('details').hidden || document.querySelector('dialog[open], .modal:not([hidden])')) return false;
     return true;
   };
   window.addEventListener('keyup', e => { if (e.code === 'Tab' && state.scores) state.scores.show(false); });
@@ -696,7 +810,6 @@ function init() {
     }
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     if (tag === 'INPUT' && document.activeElement.type !== 'checkbox' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (e.code === 'Escape' && rail.open) { closePop(true); return; }
     if (e.code === 'Escape' && !$('details').hidden) { showDetails(false); return; }
     if (!$('details').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
     if (R.view && R.view.capturesKeys && R.view.capturesKeys(e)) return;
@@ -704,9 +817,19 @@ function init() {
     const ae = document.activeElement;
     if (e.code === 'Space' && ae && (tag === 'BUTTON' || tag === 'A' || ae.getAttribute('role') === 'button')) return;
     if (e.code === 'Space') { e.preventDefault(); R.pb.toggle(); }
+    else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && e.shiftKey) { e.preventDefault(); R.stepRound(e.code === 'ArrowLeft' ? -1 : 1); fsFlash(); }
     else if (e.code === 'ArrowLeft') { e.preventDefault(); R.pb.seek(R.pb.t - C4.mapConfig.SEEK_STEP_MS, -1); fsFlash(); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); R.pb.seek(R.pb.t + C4.mapConfig.SEEK_STEP_MS, 1); fsFlash(); }
     else if (e.code === 'KeyV') { e.preventDefault(); setView(state.view === '2d' ? '3d' : '2d', true); }
+    // (S in the free camera flies back: cameras.js takes it first)
+    else if (e.code === 'KeyS' && !e.shiftKey) { e.preventDefault(); setSidebar($('sidebar').hidden); }
+    else if (e.code === 'KeyK' && !e.shiftKey) { e.preventDefault(); setDrawer($('drawer').hidden); }
+    else if (e.code === 'KeyM' && !e.shiftKey) { e.preventDefault(); R.toggleMute(); }
+    else if (e.code === 'KeyH' && !e.shiftKey) { e.preventDefault(); R.setHudHidden(!R.hudHidden); fsFlash(); }
+    else if (e.code === 'KeyT' && !e.shiftKey) { e.preventDefault(); R.setChat(!R.chatOn); fsFlash(); }
+    else if (e.code === 'KeyG' && !e.shiftKey) { e.preventDefault(); if (R.hasHits) R.setDamage(!R.damageOn); fsFlash(); }
+    // (− / +: by the character, the keyboard layouts put + on different keys)
+    else if (e.key === '-' || e.key === '+' || e.key === '=') { e.preventDefault(); R.stepSpeed(e.key === '-' ? -1 : 1); fsFlash(); }
     else if (e.code === 'KeyI') { e.preventDefault(); R.setMark('a'); }
     else if (e.code === 'KeyO') { e.preventDefault(); R.setMark('b'); }
     // (F in the free camera flies down: cameras.js takes it first)
@@ -753,71 +876,77 @@ function init() {
   // the app is up: the page's loading indicator records the time and fades out (index.html)
   if (boot && boot.done) boot.done();
 }
-/* Fullscreen: the stage (the view with its HUD) as the browser's fullscreen element - the top bar, score pill, rail,
- * panel and map tools hidden (css .stage.fs). The player bar is hidden too, over the view when it shows (the view and
- * the HUD do not move): it slides in while the mouse is at the bottom of the screen, on a touch and on a seek by the
- * keys, and out FS_HIDE_MS after that - not while the mouse is at the bottom or on it, the playhead is dragged or a
- * dropdown is open. The cursor and the exit button go after FS_IDLE_MS without a move, unless on the bar. The
- * browser's own exit (Esc) restores the layout through fullscreenchange, like the button and F. */
+/* Fullscreen: the viewer (the view with its HUD, the player bar, the kill feed) as the browser's fullscreen element - the
+ * rail, the sidebar and the status line hidden (css .viewer.fs), the view fills the screen. The player bar is over the view
+ * when it shows (the view and the HUD do not move): it slides in while the mouse is at the bottom of the screen, on a touch
+ * and on a seek by the keys, and out FS_HIDE_MS after that - not while the mouse is at the bottom or on it, the playhead is
+ * dragged or a dropdown is open. The kill feed (if shown) stays over the view's right side while the mouse moves; it, the
+ * cursor and the exit button go after FS_IDLE_MS without a move, unless the mouse is on the bar or the feed. The browser's
+ * own exit (Esc) restores the layout through fullscreenchange, like the button and F. */
 const FS_HIDE_MS = 2000, FS_IDLE_MS = 2000;
 const FS_ZONE_PX = 24;                // the bottom area: the bar's place and this much above it
 let fsFlash = () => {};               // shows the player bar for FS_HIDE_MS (setupFullscreen)
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 function toggleFullscreen() {
-  const st = $('viewport');
-  if (!st || $('viewer').hidden) return;
-  const fn = fsElement() ? (document.exitFullscreen || document.webkitExitFullscreen) : (st.requestFullscreen || st.webkitRequestFullscreen);
+  const vw = $('viewer');
+  if (!vw || vw.hidden) return;
+  const fn = fsElement() ? (document.exitFullscreen || document.webkitExitFullscreen) : (vw.requestFullscreen || vw.webkitRequestFullscreen);
   if (!fn) return;
-  const p = fn.call(fsElement() ? document : st);
+  const p = fn.call(fsElement() ? document : vw);
   if (p && p.catch) p.catch(err => console.warn('fullscreen refused:', err.message));
 }
 function setupFullscreen() {
-  const btn = $('fs-btn'), st = $('viewport'), bar = $('controls');
+  const btn = $('fs-btn'), vw = $('viewer'), bar = $('controls'), feed = $('drawer');
   const supported = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
   btn.hidden = !supported;
   if (!supported) return;
   btn.append(icon('expand'));
   btn.addEventListener('click', () => { toggleFullscreen(); btn.blur(); });
-  let hideTimer = 0, idleTimer = 0, inZone = false, overBar = false, pressed = false, listOpen = false, lastX = -1, lastY = -1;
-  const isFs = () => st.classList.contains('fs');
+  // (the bar's own height for the kill feed and the hints over the view in fullscreen: it wraps on a narrow screen)
+  if (window.ResizeObserver) new ResizeObserver(() => vw.style.setProperty('--bar-real', bar.offsetHeight + 'px')).observe(bar);
+  let hideTimer = 0, idleTimer = 0, inZone = false, overBar = false, overFeed = false, pressed = false, listOpen = false, lastX = -1, lastY = -1;
+  const isFs = () => vw.classList.contains('fs');
   const held = () => inZone || overBar || pressed || listOpen;
   // (the bar's controls keep the keyboard no longer than the bar shows: a dropdown with the focus takes the shortcuts)
   const hide = () => {
     hideTimer = 0;
-    st.classList.remove('fs-ui');
+    vw.classList.remove('fs-ui');
     if (bar.contains(document.activeElement)) document.activeElement.blur();
   };
   const update = () => {
     if (!isFs()) return;
-    if (held()) { st.classList.add('fs-ui'); clearTimeout(hideTimer); hideTimer = 0; }
-    else if (st.classList.contains('fs-ui') && !hideTimer) hideTimer = setTimeout(hide, FS_HIDE_MS);
+    if (held()) { vw.classList.add('fs-ui'); clearTimeout(hideTimer); hideTimer = 0; }
+    else if (vw.classList.contains('fs-ui') && !hideTimer) hideTimer = setTimeout(hide, FS_HIDE_MS);
   };
   const awake = () => {
-    st.classList.remove('fs-idle');
+    vw.classList.remove('fs-idle');
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (!overBar && !pressed && !listOpen) st.classList.add('fs-idle'); }, FS_IDLE_MS);
+    idleTimer = setTimeout(() => { if (!overBar && !overFeed && !pressed && !listOpen) vw.classList.add('fs-idle'); }, FS_IDLE_MS);
   };
   fsFlash = () => {
     if (!isFs()) return;
-    st.classList.add('fs-ui');
+    vw.classList.add('fs-ui');
     clearTimeout(hideTimer); hideTimer = 0;
     update();
   };
-  st.addEventListener('pointermove', e => {
+  // (the bar's and the feed's places from their layout boxes: the bar slides in under a resting mouse, a drag captures the
+  // pointer - by the place, not the event's target)
+  const inside = (e, n) => !n.hidden && e.clientY >= n.offsetTop && e.clientY < n.offsetTop + n.offsetHeight && e.clientX >= n.offsetLeft && e.clientX < n.offsetLeft + n.offsetWidth;
+  vw.addEventListener('pointermove', e => {
     // (not a move: a browser's event after the layout changed under the resting mouse)
     if (!isFs() || (e.clientX === lastX && e.clientY === lastY)) return;
     lastX = e.clientX; lastY = e.clientY;
     awake();
     if (e.pointerType === 'touch') return;
-    // (by the place, not the event's target: the bar slides in under a resting mouse, and a drag captures the pointer)
-    overBar = e.clientY >= bar.offsetTop && e.clientX >= bar.offsetLeft && e.clientX < bar.offsetLeft + bar.offsetWidth;
+    overBar = inside(e, bar);
+    overFeed = inside(e, feed);
     inZone = e.clientY >= bar.offsetTop - FS_ZONE_PX;
     // (a page event: the dropdown's list, which takes the mouse while open, is closed)
     if (listOpen && !e.target.closest('select')) listOpen = false;
     update();
   });
-  st.addEventListener('pointerleave', () => { inZone = overBar = false; update(); });
-  st.addEventListener('pointerdown', e => {
+  vw.addEventListener('pointerleave', () => { inZone = overBar = overFeed = false; update(); });
+  vw.addEventListener('pointerdown', e => {
     if (!isFs()) return;
     awake();
     if (e.target.closest('#controls')) {
@@ -834,17 +963,16 @@ function setupFullscreen() {
   bar.addEventListener('change', e => { if (isFs() && e.target.tagName === 'SELECT') { listOpen = false; e.target.blur(); update(); } });
   bar.addEventListener('focusout', () => { listOpen = false; update(); });
   const sync = () => {
-    const on = fsElement() === st;
-    st.classList.toggle('fs', on);
-    st.classList.remove('fs-ui', 'fs-idle');
+    const on = fsElement() === vw;
+    vw.classList.toggle('fs', on);
+    vw.classList.remove('fs-ui', 'fs-idle');
     clearTimeout(hideTimer); clearTimeout(idleTimer); hideTimer = 0;
-    inZone = overBar = pressed = listOpen = false; lastX = lastY = -1;
-    if (on) awake();
+    inZone = overBar = overFeed = pressed = listOpen = false; lastX = lastY = -1;
+    if (on) { awake(); showDetails(false); }
     btn.replaceChildren(icon(on ? 'shrink' : 'expand'));
     btn.title = on ? 'Exit fullscreen (F / Esc)' : 'Fullscreen (F)';
     btn.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) closePop();
   };
   document.addEventListener('fullscreenchange', sync);
   document.addEventListener('webkitfullscreenchange', sync);

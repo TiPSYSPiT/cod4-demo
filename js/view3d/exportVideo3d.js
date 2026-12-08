@@ -154,7 +154,7 @@ export function openExport(view) {
   update();
 
   /** the kill the user is looking at: the one nearest to the current time (a click in the feed jumps
-   *  to 2 s before its kill), live kills first */
+   *  to JUMP_BEFORE_MS before its kill), live kills first */
   function killNearby() {
     let best = null, bd = Infinity;
     for (const k of d.kills) {

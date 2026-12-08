@@ -14,24 +14,27 @@ C4.define('combat', function (C4) {
   const TRADE_MS = 5000;
   const live = r => r.kind === 'round';
 
+  /** has the client a position in round r (segStart .. segEnd): the demo shows him in it - he spawned */
+  function inRound(d, client, r) {
+    const P = d.positions && d.positions[client];
+    if (!P || !P.t.length) return false;
+    let lo = 0, hi = P.t.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (P.t[m] < r.segStart) lo = m + 1; else hi = m; }
+    return lo < P.t.length && P.t[lo] < r.segEnd;
+  }
   /** the players of team key in round r: members with a position in it */
   function roster(d, r, key) {
     const out = [];
-    for (const p of d.players) {
-      if (p.team !== key) continue;
-      const P = d.positions[p.client];
-      if (!P || !P.t.length) continue;
-      let lo = 0, hi = P.t.length;
-      while (lo < hi) { const m = (lo + hi) >> 1; if (P.t[m] < r.segStart) lo = m + 1; else hi = m; }
-      if (lo < P.t.length && P.t[lo] < r.segEnd) out.push(p.client);
-    }
+    for (const p of d.players) if (p.team === key && inRound(d, p.client, r)) out.push(p.client);
     return out;
   }
 
   /** The Scoreboard's DMG and ADR, per player: p.roundsPlayed, p.damage, p.adr, p.teamDamage.
    *   roundsPlayed  the match rounds the player was on a team (allies / axis) when the round went live (after its
-   *                 strat time) - a late join counts from his first full round, a team switch on both sides, a
-   *                 player who left before a round not for it; null without round logic (deathmatch and the like)
+   *                 strat time) and spawned in (a position in the round) - a late join counts from his first full
+   *                 round, a team switch on both sides, a player who left before a round or sat it out on the team
+   *                 (a substitute) not for it; without any positions in the demo the team alone; null without round
+   *                 logic (deathmatch and the like)
    *   damage        the raw damage of his bullet hits on enemies while a match round was live, up to its decision -
    *                 the value the server recorded (after the mod's scaling, overkill included: not capped at the
    *                 victim's health); null when the demo has no damage data. Grenades, melee, falls and the bomb are
@@ -126,9 +129,13 @@ C4.define('combat', function (C4) {
     const roundLogic = matchRounds.length > 0;
     const per = new Map(d.players.map(p => [p.client, { rounds: 0, damage: 0, team: 0 }]));
     if (roundLogic && sideAt) {
+      const shown = Object.values(d.positions || {}).some(P => P && P.t && P.t.length);
       for (const r of matchRounds) {
         const at = r.start != null ? r.start : r.segStart;
-        for (const p of d.players) { const s = sideAt(p.client, at); if (s === 1 || s === 2) per.get(p.client).rounds++; }
+        for (const p of d.players) {
+          const s = sideAt(p.client, at);
+          if ((s === 1 || s === 2) && (!shown || inRound(d, p.client, r))) per.get(p.client).rounds++;
+        }
       }
     }
     // the hits that count: while a match round is live, up to its decision (as the kills: combat, kdRule) - without

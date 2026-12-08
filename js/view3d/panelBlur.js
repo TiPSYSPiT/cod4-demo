@@ -24,12 +24,13 @@
  * done either. */
 import * as THREE from 'three';
 
-/** the panels over the 3D view (index.html: one element each) */
-const PANELS = ['overview', 'rail', 'drawer', 'drawer-open', 'fs-btn', 'controls'];
+/** the panels over the 3D view (index.html: one element each) - the docked layout keeps the others beside the view, and in
+ *  fullscreen the player bar and the kill feed are nearly opaque, without a blur (css .viewer.fs) */
+const PANELS = ['fs-btn'];
 /** the warnings' box: each child is a toast with a backdrop of its own */
 const TOASTS = 'warnings';
-/** what else on the page has a backdrop filter of the browser's while it is shown: a popover of the rail, the statistics
- *  popup, the asset audit's legend, the drop zone over the loaded page */
+/** what else on the page has a backdrop filter of the browser's while it is shown: a popover (none of the rail's since the
+ *  docked layout), the statistics popup, the asset audit's legend, the drop zone over the loaded page */
 const OTHERS = '.pop:not([hidden]), .stats-pop, .audit-info, body.dragging .dropzone';
 const MAX_PANELS = 12;
 const MAX_R = 18;                       // the blur's reach in texels of the shrunk picture (3 standard deviations of at most 6)

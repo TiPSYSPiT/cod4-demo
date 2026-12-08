@@ -89,9 +89,6 @@ export function holdBack(hold) {
     if (start) { heldLoads.delete(t); start(); }
   }
 }
-/** how many textures wait (tools) */
-export function heldCount() { return held.reduce((n, ref) => { const t = ref.deref(); return n + (t && heldLoads.has(t) ? 1 : 0); }, 0); }
-
 let loading = 0, made = 0, requested = 0;
 /** how many textures are on their way: requested, the image not yet in the texture (tools: the worker's requests are
  *  not among the page's in the browser's network log, so "no request open" no longer means "every texture is in") */
@@ -103,6 +100,7 @@ export function textureCounts() { return { requested, arrived: requested - loadi
 /* ---- the worker: a file fetched and decoded to an ImageBitmap with the texels three.js uploads from an <img> ---- */
 
 const TEXELS_PER_FRAME = 1 << 20;       // into the textures per 60 Hz frame (1024 x 1024: ~2 ms of copying; a longer frame gets more, up to 4 x)
+const IMG_TEXELS_PER_FRAME = 3 << 20;   // <img> textures into their textures per drawn frame: decoded at the upload, on the main thread (≈ 20-40 ms in Firefox)
 const QUIET_MS = 500;                   // no texture uploaded for this long (the map loads: none drawn yet): nothing to spread over
 const DECODE_AHEAD = 8 << 20;           // texels decoded ahead of that (32 MB); the files behind them wait as bytes
 const MAX_DECODES = 6;                  // images in the decoder at a time
@@ -214,9 +212,10 @@ function startWorker() {
 function imageOf(blob) {
   return new Promise((ok, no) => {
     const url = URL.createObjectURL(blob), img = new Image();
-    img.onload = () => { URL.revokeObjectURL(url); ok(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('image not decoded')); };
     img.src = url;
+    // (decode(): decoded off the main thread before its upload - otherwise the upload decodes it there, all of a map's
+    // images in the first frames: seconds in Firefox, which does not take the worker's bitmaps)
+    img.decode().then(() => { URL.revokeObjectURL(url); ok(img); }, () => { URL.revokeObjectURL(url); no(new Error('image not decoded')); });
   });
 }
 
@@ -322,9 +321,14 @@ const shown = [];                       // the bitmaps in their textures, in the
 let shownTexels = 0;
 const over = [];                        // to be handed over to an <img>
 let tickFrame = 0, tickTimer = 0, lastTick = 0, lastUpload = 0, lastFrame = 0;
+// <img> texels given to their textures since the view's last drawn frame: an <img> is decoded at its upload, on the main
+// thread - at most a frame's share of them waits for each drawn frame (pump)
+let imgPending = 0, imgFrame = 0;
 
 /** a view has drawn a frame: the bitmaps that were in their textures and were not uploaded in it are out of sight */
 export function frameDrawn() { lastFrame = performance.now(); }
+/** <img> textures wait for drawn frames (pump: a frame's share of them per frame) - the view draws the next frame at once */
+export function imagesWaiting() { return ready.some(r => !r.bitmap); }
 
 /** run pump in the next frame (a timer as well, for a page without frames: a hidden tab); with nothing to do but to
  *  wait for the undrawn bitmaps' time, twice a second */
@@ -413,11 +417,16 @@ function pump() {
   }
   for (let k = 0; (hidden || k < HANDOVERS_PER_FRAME) && over.length; k++) handOver(over.shift());
   // into the textures: all that is there when no texture was uploaded lately (the map is loading - its first frame takes
-  // them all, as before); else this frame's share (a big image alone, and the frames after it wait for its texels)
-  const all = hidden || now - lastUpload > QUIET_MS;
+  // them all, as before); else this frame's share (a big image alone, and the frames after it wait for its texels).
+  // Without the worker's bitmaps (Firefox) every upload decodes its <img> on the main thread: always the frame's share -
+  // all of a map's at once stopped the page for seconds
+  const all = hidden || (now - lastUpload > QUIET_MS && decided && usable);
   let budget = all ? Infinity : TEXELS_PER_FRAME * Math.min(4, Math.max(1, dt / FRAME)) - debt, texels = 0;
+  if (lastFrame > imgFrame) { imgFrame = lastFrame; imgPending = 0; }
   while (ready.length && budget > 0 && (hidden || !(ready[0].bitmap && shownTexels >= KEEP_TEXELS))) {
+    if (!ready[0].bitmap && !hidden && !all && imgPending >= IMG_TEXELS_PER_FRAME) break;
     const r = ready.shift();
+    if (!r.bitmap) imgPending += r.n;
     budget -= r.n;
     if (r.bitmap) texels += r.n;
     // (the orientation is part of a bitmap: a flipY changed since the request is decoded anew)
@@ -453,12 +462,13 @@ export function loadTexture(url, loader = new THREE.TextureLoader()) {
     if (loadedHook) loadedHook(t);
   };
   const again = n => { if (n < 3) setTimeout(() => attempt(n + 1), [400, 1200, 2400][n]); else fail(); };
-  // as before: the loader's <img>, decoded at the first draw
+  // as before: the loader's <img>, decoded at its upload - into the textures through the queue (pump), a frame's share
+  // at a time: all of a map's in its first frame decoded for seconds on the main thread (Firefox, which takes this path)
   const viaLoader = n => loader.load(dataUrl(url), loaded => {
     done();
-    t.image = loaded.image; t.needsUpdate = true; loaded.dispose();
-    loading--;
-    if (loadedHook) loadedHook(t);
+    const img = loaded.image;
+    loaded.dispose();
+    enqueue({ t, id, url: null, flipY: t.flipY, queued: true, bitmap: false }, img, (img.naturalWidth || img.width || 1) * (img.naturalHeight || img.height || 1));
   }, undefined, () => { done(); again(n); });
   // the worker's bitmap
   const viaWorker = n => {

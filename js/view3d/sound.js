@@ -460,7 +460,12 @@ export class SoundSystem {
         // FLAC and MP3: the browser decodes them, off the main thread (the header is read first: decoding takes the buffer)
         const info = flacInfo(buf), C = decodeContext(info);
         if (!C) return null;
-        const ab = await C.decodeAudioData(buf);
+        // (once more on a failure: Firefox now and then refuses a sound file it decodes the next time - "unknown content
+        // type" for the same bytes; decodeAudioData takes its buffer, so the second try gets a copy)
+        const spare = buf.slice(0);
+        let ab;
+        try { ab = await C.decodeAudioData(buf); }
+        catch (err) { await new Promise(res => setTimeout(res, 200)); ab = await C.decodeAudioData(spare); }
         a = { rate: ab.sampleRate, channels: Array.from({ length: ab.numberOfChannels }, (_, c) => ab.getChannelData(c)) };
         if (info && info.bits === 16 && ab.sampleRate === info.rate) { const scale = await decodedScale(); a.channels.forEach(c => exactPcm16(c, scale)); }
       }

@@ -2,8 +2,8 @@
  * modes, drawn from the shared Replay state - so time, selection and filters carry over from 2D. */
 import * as THREE from 'three';
 import '../c4/ui/killfeed.js';                     // C4.killfeed (an ES module that installs itself on C4: see the file)
-import { loadWorld, fetchMapFiles, quiet, groundPlane, resolveMap, loadTexture } from './mapLoader.js';
-import { onTextureLoaded, frameDrawn, textureCounts } from './textures.js';
+import { loadWorld, fetchMapFiles, quiet, groundPlane, resolveMap, loadTexture, nextTask, setTaskSplitting } from './mapLoader.js';
+import { onTextureLoaded, frameDrawn, textureCounts, imagesWaiting } from './textures.js';
 import { loadDataManifest } from './data.js';
 import { Actors, EYE, stanceOf, forward } from './actors.js';
 import { Effects } from './effects.js';
@@ -28,7 +28,7 @@ import { Tracers } from './tracers.js';
 import { GameHud } from './hud.js';
 import { ScrPlace } from './scrPlace.js';
 import { HudFrame } from './hudFrame.js';
-import { InfoHint, fadeHint, holdHint } from '../app/infoHint.js';
+import { InfoHint, fadeHint, holdHint, dropHint } from '../app/infoHint.js';
 import { PanelBlur } from './panelBlur.js';
 
 const C4 = window.C4;
@@ -93,8 +93,10 @@ export function warm3d() {
   loadDataManifest();
   resolveMap('').catch(() => null);
 }
-// the viewer's controls that lie over the 3D canvas (index.html: one element each) - the HUD's safe area (uiInsets)
-const UI_IDS = ['rail', 'overview', 'drawer', 'drawer-open', 'controls'];
+// the viewer's controls that can lie over the 3D canvas (index.html: one element each) - the HUD's safe area (uiInsets): the
+// docked layout keeps them beside the view; the kill feed and the player bar float over it only in fullscreen (skipped
+// there: they come and go with the mouse) and on a narrow window (the feed opened over the view)
+const UI_IDS = ['sidebar', 'drawer', 'controls'];
 // the players' view lines, the team rings at the models' feet, the enemies' names
 const ACTOR_SWITCHES = ['viewLines', 'rings', 'enemyNames'];
 
@@ -104,12 +106,18 @@ export class View3D {
     this.R = replay;
     this.M = replay.match;
     this.visible = false;
+    this.warming = 0;                // (shader compiles that hold the frames: prewarm, warmShaders(true))
     this.t = replay.pb.t;
     this.stage = el('div', { class: 'view-stage view3d' });
     this.stage.hidden = true;
     container.append(this.stage);
     // (antialias: the Graphics option - a property of the context, so the option makes the view anew; stencil: X-Ray)
     this.renderer = new THREE.WebGLRenderer({ antialias: graphics().antialias !== 'off', powerPreference: 'high-performance', stencil: true });
+    // (three.js reads every new shader program's link status and logs at its first use: a call that waits for the graphics
+    // process - which compiles the program's Direct3D shaders only at its first draw - and stopped the first frames of a map
+    // for 0.5 - 1.2 s. The project's shaders compile; the check stays on for ?debug)
+    this.renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
+    setTaskSplitting(this.renderer.extensions.has('KHR_parallel_shader_compile'));   // (mapLoader.js nextTask: why)
     // the page's pixels per CSS pixel (the HUD canvas, and the 3D picture at Render scale 100 %); the 3D picture's own:
     // times the render scale (applyGraphics 'scale')
     this.pagePixelRatio = Math.min(2, window.devicePixelRatio || 1);
@@ -118,6 +126,10 @@ export class View3D {
     ANISOTROPY = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;    // gamma-space colours, as the game
     this.stage.append(this.renderer.domElement);
+    // (hidden until the map's first frame - loop: Firefox runs WebGL in another process, and a paint of the page with a
+    // visible WebGL canvas waits there until all the work queued for it (the map's uploads, its shaders) is done - seconds
+    // in which the page did not answer)
+    this.renderer.domElement.style.visibility = 'hidden';
     this.labels = el('div', { class: 'label-layer' });
     this.stage.append(this.labels);
     // the blur behind the viewer's glass panels: drawn into the frame, not by the browser for every frame (panelBlur.js)
@@ -149,7 +161,9 @@ export class View3D {
     this.characters = new CharacterLibrary(mapTexture);
     this.animations = new AnimationLibrary();
     this.actors = new Actors(scene, this.labels, this.M, this.characters, failed => this.showPlayerNotice(failed), this.animations);
-    this.actors.onLoaded = () => { this.R.invalidate(); this.needsRender = true; this.warmShaders(); };
+    // (what loads after the map - the players, the POV weapon, the effects: their shaders compiled before the frame that
+    // first shows them, warmShaders(true); compiled inside that frame they stopped the page for up to a second)
+    this.actors.onLoaded = () => { this.R.invalidate(); this.needsRender = true; this.warmShaders(true); };
     // the first-person weapon (viewmodel.js; graphics: POV weapon)
     this.viewmodel = new ViewModel(this.characters);
     this.viewmodel.setSceneLights(hemi, this.sun);
@@ -158,7 +172,7 @@ export class View3D {
     this.applyGraphics('specular', graphics().specular);
     this.applyGraphics('fov', graphics().fov);
     this.viewmodel.setMatch(this.M, this.animations);
-    this.viewmodel.onLoaded = () => { this.needsRender = true; this.warmShaders(); };
+    this.viewmodel.onLoaded = () => { this.needsRender = true; this.warmShaders(true); };
     this.playerNotice = el('div', { class: 'player-notice', hidden: true });
     this.stage.append(this.playerNotice);
     this.effects = new Effects(scene, this.labels, this.M);
@@ -170,7 +184,10 @@ export class View3D {
     // (a texture's image arrived - also a specular map after Specular Lighting was switched on: a frame, also while paused.
     // At most four a second for this: a map's ~800 images arrive over seconds, and a frame for each took the main thread
     // from the map's other loading work - the effects' traces were ready 2 s later)
+    // (a texture got its image: drawn within 250 ms - or in the next frame while <img> textures wait for drawn frames,
+    // textures.js pump: Firefox)
     this.offTextures = onTextureLoaded(() => {
+      if (imagesWaiting()) { this.needsRender = true; return; }
       if (!this.texTimer) this.texTimer = setTimeout(() => { this.texTimer = 0; this.needsRender = true; }, 250);
     });
     this.cams = new Cameras(this.camera, this.renderer.domElement, () => { this.needsRender = true; });
@@ -184,7 +201,7 @@ export class View3D {
     // the bullet tracers (tracers.js)
     this.tracers = new Tracers(this.scene, this.M);
     this.setTracers(displaySwitch('tracers'));
-    this.setHitDamage(displaySwitch('hitDamage'));
+    this.setHitDamage(!!this.R.damageOn);             // (the player bar's Damage button, key G - replay.js setDamage)
     // the game's HUD in first person (hud.js): a 2D canvas over the view (Tab's scoreboard: js/app/scoresOverlay.js)
     this.hud = new GameHud(this.M, null);
     this.hud.onChange = () => { this.needsRender = true; };
@@ -197,7 +214,9 @@ export class View3D {
       return bone ? headV.setFromMatrixPosition(bone.matrixWorld) : null;
     };
     this.hud.sees = (cl, from, to, other) => {
-      if (!this.fx || !this.fx.tracer) return true;
+      // (seen until the map's collision hierarchy is there: it is built in slices after the map shows - fx.js buildSliced -
+      // and a trace now would build the rest at once, a frame of 0.3 - 0.5 s)
+      if (!this.fx || !this.fx.tracer || !this.fx.tracer.built) return true;
       const h = shotTracer(this.fx.tracer, this.M, this.t || 0, cl).trace([from.x, from.y, from.z], [to.x, to.y, to.z]);
       return !h || h.player === other;
     };
@@ -360,7 +379,8 @@ export class View3D {
         const fxOpt = gfx.fx;
         // the sounds (sound.js; ?sound=off: none): the world impacts come from the effects' traces
         if (files.sound) {
-          files.sound.then(snd => {
+          files.sound.then(async snd => {
+            if (snd) await nextTask();                   // (its audio context and the demo's sounds: a task of their own)
             if (!snd || this.world !== w) return;
             this.sound = snd;
             snd.setDemo(this.M, this.fx);
@@ -394,7 +414,7 @@ export class View3D {
             }
             fx.setWorld(w);
             this.fxOpts = { ambient: fxOpt !== 'demo', demo: fxOpt !== 'ambient' };
-            this.fx = fx; this.scene.add(fx.group); this.needsRender = true; this.warmShaders();
+            this.fx = fx; this.scene.add(fx.group); this.needsRender = true; this.warmShaders(true);
             fx.casings = this.casingsOn !== false;
             if (this.sound) this.sound.setDemo(this.M, fx);
             this.effects.realFx = this.fxOpts.demo;     // no marker clouds where the real smoke is drawn
@@ -474,34 +494,60 @@ export class View3D {
    *  afterwards in the tools/bench quality check: not used.) Without the extension (Firefox): as before. */
   async prewarm() {
     const r = this.renderer;
-    // (Firefox: the shaders are compiled inside the first frame - the load's First frame step holds their time)
-    if (!r.extensions.has('KHR_parallel_shader_compile')) { if (this.step('shaders')) this.step('shaders').end('shaders', 'in the first frame'); return; }
-    this.warming = true;
+    // (without the extension - Firefox: the compiles queued at once, then gpuIdle waits - without blocking - until the
+    // WebGL process has done them; compiled inside the first frame they stopped the page for 2-3 s)
+    const parallel = r.extensions.has('KHR_parallel_shader_compile');
+    this.warming++;
     if (this.step('shaders')) this.step('shaders').start('shaders');
     this.info.set('Preparing the 3D view (shaders) …', { open: !this.step('shaders') });
     try {
-      await r.compileAsync(this.scene, this.camera);
+      if (parallel) await r.compileAsync(this.scene, this.camera);
+      else { r.compile(this.scene, this.camera); await this.gpuIdle(); }
     } catch (err) {
       console.warn('shader warm-up:', err);
     } finally {
-      if (this.step('shaders')) this.step('shaders').end('shaders');
-      this.warming = false;
+      if (this.step('shaders')) this.step('shaders').end('shaders', parallel ? undefined : 'one by one');
+      this.warming--;
       this.needsRender = true;
       if (!this.destroyed) this.updateHint();
     }
   }
+  /** until the graphics card has done everything queued so far (a fence, polled without blocking: Firefox answers it from
+   *  its WebGL process as it gets there), at most maxMs */
+  async gpuIdle(maxMs = 15000) {
+    const gl = this.renderer.getContext();
+    if (!gl.fenceSync) return;
+    const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!f) return;
+    // (no gl.flush(): in Firefox it is a round trip that waits for all the queued work - the browser submits the fence
+    // with the task's end anyway)
+    const t0 = performance.now();
+    try {
+      while (!this.destroyed && !gl.isContextLost() && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - t0 < maxMs) await new Promise(res => setTimeout(res, 30));
+    } finally { gl.deleteSync(f); }
+  }
   /** the shaders of everything in the scene, also what is hidden now (a prop's coarse LOD, an effect's sprite), compiled in the
    *  background shortly after something loaded: otherwise the first frame that shows it stops for up to 300 ms in mid-playback */
-  warmShaders() {
+  warmShaders(gate = false) {
     clearTimeout(this.warmTimer);
-    this.warmTimer = setTimeout(() => {
+    // gate: what just loaded is in the scene now - no frame until its shaders are compiled (the view keeps its last
+    // frame meanwhile); otherwise 300 ms later, in the background
+    const run = async () => {
       if (this.destroyed) return;
-      // (without KHR_parallel_shader_compile - Firefox - compileAsync only warns: the plain compile, still before the frame needs it)
       const parallel = this.renderer.extensions.has('KHR_parallel_shader_compile');
-      for (const [scene, camera] of [[this.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]]) {
-        if (parallel) this.renderer.compileAsync(scene, camera).catch(() => null); else this.renderer.compile(scene, camera);
+      if (gate) this.warming++;
+      try {
+        for (const [scene, camera] of [[this.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]]) {
+          if (parallel) await this.renderer.compileAsync(scene, camera).catch(() => null);
+          else this.renderer.compile(scene, camera);
+        }
+        // (without the extension: the compiles are queued - waited for without blocking before a gated frame)
+        if (!parallel && gate) await this.gpuIdle();
+      } finally {
+        if (gate) { this.warming--; this.needsRender = true; }
       }
-    }, 300);
+    };
+    if (gate) run(); else this.warmTimer = setTimeout(run, 300);
   }
 
   fallback(text) {
@@ -544,7 +590,6 @@ export class View3D {
     this.xraySel = el('select', { onchange: e => this.setXray(e.target.value, true) }, ...XRAY_MODES.map(([v, label]) => el('option', { value: v }, label)));
     this.killfeedBox = el('input', { type: 'checkbox', onchange: e => this.setKillfeed(e.target.checked, true) });
     this.tracersBox = el('input', { type: 'checkbox', onchange: e => this.setTracers(e.target.checked, true) });
-    this.hitDamageBox = el('input', { type: 'checkbox', onchange: e => this.setHitDamage(e.target.checked, true) });
     this.itemsBox = el('input', { type: 'checkbox', onchange: e => this.setItems(e.target.checked, true) });
     this.casingsBox = el('input', { type: 'checkbox', onchange: e => this.setCasings(e.target.checked, true) });
     this.switchBoxes = {};
@@ -600,8 +645,7 @@ export class View3D {
           switchRow('Game HUD', this.hudBox, { title: "First person: the game's HUD (Promod's layout, placed as the game places it) - the minimap, ammo and grenades, the round timer and the alive counts, the hit marker, the hints, the server's messages, the teammates' names over their heads, the damage arcs, the low health and flashbang overlays, the grenade warning, the chat, Promod's ready-up panel and \"Following\"" }),
           switchRow('Grenades and dropped weapons', this.itemsBox, { title: "The grenades in flight (their own model, spinning as the demo has it) and the weapons on the ground, where the demo's entities have them" }),
           switchRow('Shell casings', this.casingsBox, { title: "The cases each shot ejects, the game's shell eject effect at the gun's ejection port" }),
-          switchRow('Bullet tracers', this.tracersBox, { title: "The game's bullet tracers: a short glowing streak flying from the muzzle, gone at the impact - for 20 % of the hits the server reports (cg_tracerChance) and half the shots of the player seen in first person (cg_firstPersonTracerChance)" }),
-          switchRow('Hit damage', this.hitDamageBox, { title: 'The damage and body part of the watched player\'s hits, over the player who was hit, and a cross on the impact. CODTV demos only.' })),
+          switchRow('Bullet tracers', this.tracersBox, { title: "The game's bullet tracers: a short glowing streak flying from the muzzle, gone at the impact - for 20 % of the hits the server reports (cg_tracerChance) and half the shots of the player seen in first person (cg_firstPersonTracerChance)" })),
         this.soundRows, el('div', { class: 'grp' }, resetBtn())) },
       { key: 'graphics', title: 'Graphics', hint: 'reloads the 3D map', icon: 'sun', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' }, ...gRows),
@@ -683,7 +727,6 @@ export class View3D {
     for (const k of ACTOR_SWITCHES) this.setActorSwitch(k, DISPLAY[k]);
     this.setHud(DISPLAY.hud);
     this.setTracers(DISPLAY.tracers);
-    this.setHitDamage(DISPLAY.hitDamage);
     this.soundWanted = DISPLAY.sound;
     this.setSound(DISPLAY.sound);
     this.soundVolume = DISPLAY.volume; this.soundVol.value = String(DISPLAY.volume);
@@ -752,11 +795,9 @@ export class View3D {
     if (user) store(K.tracers, on ? 'on' : 'off');
     this.needsRender = true;
   }
-  /** CODTV hit numbers over the player who was hit, for the watched shooter */
-  setHitDamage(on, user = false) {
-    this.actors.hitDamage = on;
-    if (this.hitDamageBox) this.hitDamageBox.checked = on;
-    if (user) store(K.hitDamage, on ? 'on' : 'off');
+  /** the hits at the players hit (hitMarks.js: the damage and body part, a cross on the impact) - the player bar's Damage */
+  setHitDamage(on) {
+    this.actors.hitDamage = !!on;
     this.needsRender = true;
   }
   /** the hint while the sound is wanted and the page has had no click yet */
@@ -868,9 +909,9 @@ export class View3D {
     const R = this.R;
     if (this.mapMarks) this.mapMarks.set(R.opts.mapCams, R.opts.hurt);
     // (the reference of Enemy names: the player in first person / followed - the selected one, else the demo's own view)
-    this.actors.update(t, { shown: R.shownPlayers(), focus: R.focus, hover: R.hover, labels: R.opts.labels || this.xrayMode === 'names', lastKnown: R.opts.lastKnown,
+    this.actors.update(t, { shown: R.shownPlayers(), focus: R.focus, hover: R.hover, labels: (R.opts.labels && !R.hudHidden) || this.xrayMode === 'names', lastKnown: R.opts.lastKnown,
       xrayNames: this.xrayMode === 'names', ref: R.focus != null ? R.focus : this.M.followedAt(t),
-      hudNames: this.cams.mode === 'fp' && this.hud && this.hud.enabled,
+      hudNames: this.cams.mode === 'fp' && this.hud && this.hud.enabled && !R.hudHidden,
       tracer: this.fx && this.fx.tracer, scripts: this.scriptModels });
     this.effects.fp = this.cams.mode === 'fp';
     this.effects.update(t, R);
@@ -974,7 +1015,10 @@ export class View3D {
     if (drawn) {
       this.R.countFrame(now, this.ticks, this);      // (the FPS counter: frames drawn, not animation frames)
       // (the load's last step: the first frame of the map - or of the ground that stands in for it)
-      if (this.world || this.fellBack) { const T = this.step('frame'); if (T) T.end('frame'); }
+      if (this.world || this.fellBack) {
+        const T = this.step('frame'); if (T) T.end('frame');
+        if (this.renderer.domElement.style.visibility) this.renderer.domElement.style.visibility = '';
+      }
     }
     if (drawn || ((this.cams.mode === 'fp' || this.cams.mode === 'follow') && this.camTargeted)) this.lastShadowT = now;
     // the sounds at the camera; the first-person camera's player hears his own (the "_plr" aliases)
@@ -988,7 +1032,7 @@ export class View3D {
    *  fades advance by shadowDt (s). -> the client hidden for the first-person view, or false when
    *  nothing was rendered */
   renderFrame(dt, shadowDt, force = false) {
-    if (this.warming && !force) return false;       // (prewarm: the map's shaders first, the loading hint shows)
+    if (this.warming > 0 && !force) return false;   // (prewarm / warmShaders(true): the shaders first, the last frame stays)
     const mode = this.cams.mode;
     let hideClient = null, hudClient = null;       // (the HUD also while the player seen in first person is dead)
     if (mode === 'follow' || mode === 'fp') {
@@ -1082,8 +1126,7 @@ export class View3D {
     if (glowing !== this.glowShown) { this.glowShown = glowing; this.hudGlow.classList.toggle('empty', !glowing); }
     if (!this.exporting) {
       this.actors.projectLabels(this.camera, this.w, this.h, hideClient);
-      this.actors.projectHitDamage(this.camera, this.w, this.h, this.t || 0,
-        this.R.focus != null ? this.R.focus : this.M.followedAt(this.t || 0));
+      this.actors.projectHitDamage(this.camera, this.w, this.h, this.t || 0);
       this.effects.projectLabels(this.camera, this.w, this.h);
     }
     // work that goes on over several frames: the effects' collision simulations past this frame's budget (fx.js), a lamp's
@@ -1099,7 +1142,9 @@ export class View3D {
   drawHud(g, w, h, cl, clear = true, glowG = null) {
     if (clear) g.clearRect(0, 0, w, h);
     if (glowG) glowG.clearRect(0, 0, w, h);
-    const hud = cl != null && this.hud.enabled, feed = clear && this.killfeedOn && this.feedAssets;      // (the export draws its feed itself)
+    // (the HUD button hides both on the page - not in a video export, which keeps its own settings)
+    const shown = !(clear && this.R.hudHidden);
+    const hud = cl != null && this.hud.enabled && shown, feed = clear && this.killfeedOn && shown && this.feedAssets;      // (the export draws its feed itself)
     if (!hud && !feed) return;
     const ins = clear ? this.uiInsets(w / Math.max(1, this.hudCanvas.clientWidth || w)) : null;
     const P = new ScrPlace(w, h, ins), t = this.t || 0;
@@ -1107,6 +1152,9 @@ export class View3D {
     if (!hud) { drawFeed(); return; }
     const s = this.M.sampleAt(cl, t);
     const st = this.viewmodel.state;
+    // (the chat: on the page the player bar's Chat overlay draws it - chatOverlay.js; the game HUD's own only in a video
+    // export, with the Chat button on)
+    this.hud.chatShown = !clear && !!this.R.chatOn;
     this.hud.draw(g, P, t, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null, drawFeed, glowG);
   }
 
@@ -1117,14 +1165,14 @@ export class View3D {
    *  control the canvas edge it hugs, inset past it (device pixels) */
   uiInsets(dpr) {
     const c = this.renderer.domElement.getBoundingClientRect(), ins = { l: 0, t: 0, r: 0, b: 0 }, gap = 8;
-    // (in fullscreen the player bar floats over the view only while the mouse moves: the HUD stays put)
+    // (in fullscreen the player bar and the kill feed float over the view only while the mouse moves: the HUD stays put)
     const fs = !!document.fullscreenElement;
     // (asked every frame - the controls move and resize with the window, their transitions, their content. Per control: the
     // element by its id, its place, and - only when it lies over the canvas - its computed style, whose live object is kept)
     const styles = this.uiStyles || (this.uiStyles = new WeakMap());
     for (let i = 0; i < UI_IDS.length; i++) {
       const id = UI_IDS[i];
-      if (fs && id === 'controls') continue;
+      if (fs && (id === 'controls' || id === 'drawer')) continue;
       const e = document.getElementById(id);
       if (!e) continue;
       const r = e.getBoundingClientRect();
@@ -1195,6 +1243,7 @@ export class View3D {
     if (this.offArm) this.offArm();
     this.offTextures();
     clearTimeout(this.texTimer);
+    dropHint(this.camHint);
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     this.panelBlur.dispose();
     this.resizeObserver.disconnect();

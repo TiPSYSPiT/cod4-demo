@@ -8,7 +8,7 @@
  * the colour codes ^0 .. ^9 (^7: the text's own colour again); a hud element's pulse (setPulseFX: typed out, decayed letter by
  * letter - SetupPulseFXVars / GetDecayingLetterInfo with the engine's random numbers). */
 
-import { fetchJSON } from './data.js';
+import { fetchJSONOnce } from './data.js';
 import { loadImage } from '../app/retry.js';
 import { BINDS } from './hudConfig.js';
 
@@ -293,7 +293,7 @@ export function loadHudText() {
   if (!loading) {
     loading = (async () => {
       try {
-        const d = await fetchJSON(BASE + '_hud/hud.json').catch(() => null);
+        const d = await fetchJSONOnce(BASE + '_hud/hud.json').catch(() => null);    // (hud.js reads it too: one request)
         if (!d || !d.fonts || !d.images[d.fontImage]) return null;
         const atlas = await image(BASE + d.images[d.fontImage].file), images = new Map();
         await Promise.all(Object.values(d.materials).filter(Boolean).map(async n => {

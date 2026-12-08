@@ -3,12 +3,16 @@
  * options. It owns the controls bar, the timeline, the team panel and the kill & bomb feed,
  * and draws the active view (2D or 3D) on every frame. Switching views keeps all of it. */
 import { upperBound } from './match.js';
+import { ChatOverlay } from './chatOverlay.js';
+import { hitMarks } from './hitMarks.js';
 
 const C4 = window.C4;
-const { el, clear, fmtTime, icon } = C4.ui;
+const { el, clear, fmtTime, icon, jumpText } = C4.ui;
 const CFG = C4.mapConfig;
 const PF = C4.collect.PF;
 const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+// the compact player bar (styles.css: 1100 - 1679 px)
+const COMPACT = window.matchMedia('(min-width: 1100px) and (max-width: 1679px)');
 
 /** the FPS counter's checkbox (main.js fps: it follows Reset to defaults) */
 function fpsBox(fps) {
@@ -37,6 +41,15 @@ export class Replay {
     this.opts = { labels: true, lastKnown: false, trails: false, killLines: true, items: false, mapCams: false, hurt: false, grenadeKinds: new Set(['smoke', 'frag', 'flash', 'concussion', 'other']) };
     this.scope = -1;
     this.base = 0;
+    // the bar's toggles - HUD (H), Chat (T), Damage (G) - for this visit: kept over a 2D / 3D switch, a round and another demo
+    // (app.session, main.js), off again after a reload. The HUD button hides the view's HUD, its kill feed and the players'
+    // names - a clean view over the Display and Layers switches, which keep their (remembered) values
+    this.session = app.session || (app.session = {});
+    this.hudHidden = !!this.session.hudHidden;
+    this.chatOn = false;
+    this.damageOn = false;
+    // the hits the Damage button shows (hitMarks.js): none - the button is off and disabled
+    this.hasHits = hitMarks(d).list.length > 0;
     this.listeners = new Set();
     this.pb = new C4.Playback(t => this.frame(t));
     this.pb.active = true;
@@ -46,11 +59,25 @@ export class Replay {
     this.lastFrame = null;
     this.buildControls();
     this.buildTeamPanel();
+    this.chat = new ChatOverlay(this, dom.viewport);
+    this.setChat(!!this.session.chat, false);
+    this.setDamage(!!this.session.damage, false);
     this.setScope(-1);
   }
 
   /* ---------- views ---------- */
-  addView(view) { this.views[view.key] = view; }
+  addView(view) {
+    this.views[view.key] = view;
+    // (the bar's sound controls follow the 3D view's Display controls - also while the playback stands - and come on when its
+    // sounds have loaded)
+    if (view.soundVol && view.soundBtn) {
+      const sync = () => this.syncSound();
+      view.soundVol.addEventListener('input', sync);
+      view.soundBtn.addEventListener('change', sync);
+      if (view.xraySel) view.xraySel.addEventListener('change', () => this.syncToggles());
+      const wait = setInterval(() => { sync(); if (view.sound || this.views[view.key] !== view) clearInterval(wait); }, 400);
+    }
+  }
   /** drop a view (destroyed); the active one leaves nothing shown until the next setView */
   removeView(key) {
     const v = this.views[key];
@@ -110,28 +137,70 @@ export class Replay {
     this.scopeSel = scopeSel;
     const playBtn = el('button', { class: 'big', title: 'Play / pause (Space)', 'aria-label': 'Play / pause', onclick: () => this.pb.toggle() }, icon('play'));
     this.playBtn = playBtn;
-    const speedSel = el('select', { title: 'Playback speed', 'aria-label': 'Playback speed', onchange: e => { this.pb.speed = Number(e.target.value); } },
-      CFG.SPEEDS.map(s => el('option', { value: String(s), selected: s === 1 ? 'selected' : null }, s + '×')));
+    // the speed: a button with the speed now and a menu of all (0.25× - 4×; keys − / +); its state follows pb.speed (frame)
+    this.speedBtns = CFG.SPEEDS.map(s => el('button', { type: 'button', role: 'menuitemradio', 'data-speed': String(s), 'aria-checked': 'false',
+      onclick: () => { this.setSpeed(s); this.speedMenu(false); } }, s + '×'));
+    this.speedVal = el('span', { class: 'speed-val' }, '1×');
+    this.speedBtn = el('button', { type: 'button', class: 'pill speed-btn', title: 'Playback speed (− / +)', 'aria-label': 'Playback speed', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+      onclick: () => this.speedMenu() }, this.speedVal, icon('chev', 's'));
+    this.speedPop = el('div', { class: 'speed-menu', role: 'menu', 'aria-label': 'Playback speed' }, this.speedBtns);
+    this.speedPop.hidden = true;
+    this.shownSpeed = null;
+    // X-ray (the 3D view's X-Ray: off / players / players + names, key X) and the HUD (key H): toggles with their state
+    // as text (syncToggles)
+    this.xrayBtn = el('button', { type: 'button', class: 'pill tog xray-btn', 'aria-pressed': 'false', onclick: () => this.cycleXray() },
+      el('span', { class: 'tog-l' }, 'X-ray: off'), el('kbd', null, 'X'));
+    this.hudBtn = el('button', { type: 'button', class: 'pill tog hud-btn active', 'aria-pressed': 'true', title: 'The HUD over the view on / off (H)', onclick: () => this.setHudHidden(!this.hudHidden) },
+      el('span', { class: 'tog-l' }, 'HUD'), el('kbd', null, 'H'));
+    // Chat (T): the in-game chat over the view (chatOverlay.js); Damage (G): the hits at the players hit (hitMarks.js)
+    this.chatBtn = el('button', { type: 'button', class: 'pill tog chat-btn', 'aria-pressed': 'false', onclick: () => this.setChat(!this.chatOn) },
+      el('span', { class: 'tog-l' }, 'Chat'), el('kbd', null, 'T'));
+    this.dmgBtn = el('button', { type: 'button', class: 'pill tog dmg-btn', 'aria-pressed': 'false', onclick: () => this.setDamage(!this.damageOn) },
+      el('span', { class: 'tog-l' }, 'Damage'), el('kbd', null, 'G'));
+    this.togKey = null;
     this.timeNow = el('span', { class: 'clock-now' });
     this.timeTotal = el('small');
-    this.clockSub = el('div', { class: 'clock-sub' });
+    this.clockSub = el('span', { class: 'clock-sub' });
+    // the round at the playback time ("Round 17 / 24 · 2nd half") or, where they all fit, the rounds as buttons in its place
+    this.roundInfo = el('span', { class: 'rinfo' });
+    this.roundBtns = el('div', { class: 'round-btns', role: 'group', 'aria-label': 'Rounds' });
+    this.roundBtnsKey = null;
     const tlBox = el('div', { class: 'timeline' });
     this.timeline = new C4.Timeline(tlBox, (t, dir) => this.pb.seek(t, dir));
-    this.exportBtn = el('button', { class: 'pill acc', title: 'Export the current view as MP4 or GIF', onclick: () => this.view && this.view.exportVideo && this.view.exportVideo() }, icon('download', 's'), 'Export video');
+    // (the label a span: the compact bar - 1100 to 1679 px wide - shows the icon only)
+    this.exportBtn = el('button', { class: 'pill acc', title: 'Export the current view as MP4 or GIF', 'aria-label': 'Export video', onclick: () => this.view && this.view.exportVideo && this.view.exportVideo() }, icon('download', 's'), el('span', { class: 'lbl' }, 'Export'));
     // start / end markers of the export range (keys I / O; clicking a set marker's button again clears it)
     const mark = (which, label, title) => el('button', { class: 'pill mark', title, 'aria-label': title, 'aria-pressed': 'false', onclick: () => this.setMark(which) }, label);
     this.markBtns = { a: mark('a', '[', 'Export range: start at the current time (I) - again to clear'), b: mark('b', ']', 'Export range: end at the current time (O) - again to clear') };
+    // the sound: mute and the volume of the 3D view's game sounds (its Display section's Game sounds and Volume, which
+    // keep them: these drive those controls - syncSound)
+    this.snd = {
+      mute: el('button', { class: 'ib snd-mute', type: 'button', title: 'Mute (M)', 'aria-label': 'Mute', 'aria-pressed': 'false', onclick: () => this.toggleMute() }, icon('sound')),
+      vol: el('input', { type: 'range', class: 'snd-vol', min: '0', max: '1', step: '0.05', value: '0.3', 'aria-label': 'Volume', oninput: e => this.setVolume(Number(e.target.value)) }),
+      val: el('span', { class: 'snd-val' }), key: null };
+    // (the round buttons fit or not as the bar's width changes)
+    if (window.ResizeObserver) { this.barObserver = new ResizeObserver(() => this.fitRoundBtns()); this.barObserver.observe(this.dom.controls); }
+    // (the round text's long or short form follows the window: written anew)
+    this.onCompact = () => { this.roundBtnsKey = null; this.pb.invalidate(); };
+    COMPACT.addEventListener('change', this.onCompact);
     clear(this.dom.controls).append(
-      el('div', { class: 'play' },
-        el('button', { class: 'ib', title: '−5 s (←)', 'aria-label': 'Back 5 seconds', onclick: () => this.pb.seek(this.pb.t - CFG.SEEK_STEP_MS, -1) }, icon('back')),
-        playBtn,
-        el('button', { class: 'ib', title: '+5 s (→)', 'aria-label': 'Forward 5 seconds', onclick: () => this.pb.seek(this.pb.t + CFG.SEEK_STEP_MS, 1) }, icon('fwd'))),
-      el('div', { class: 'clock', 'aria-live': 'off' }, this.timeNow, ' ', this.timeTotal, this.clockSub),
       tlBox,
-      el('div', { class: 'bar-r' },
-        el('label', { class: 'pill range-pill' }, el('small', null, 'Range'), scopeSel),
-        el('label', { class: 'pill' }, speedSel),
-        el('span', { class: 'marks' }, this.markBtns.a, this.markBtns.b), this.exportBtn));
+      el('div', { class: 'ctl' },
+        el('div', { class: 'play' },
+          el('button', { class: 'ib', title: 'Previous round (Shift + ←)', 'aria-label': 'Previous round', onclick: () => this.stepRound(-1) }, icon('prev')),
+          el('button', { class: 'ib', title: '−5 s (←)', 'aria-label': 'Back 5 seconds', onclick: () => this.pb.seek(this.pb.t - CFG.SEEK_STEP_MS, -1) }, icon('back')),
+          playBtn,
+          el('button', { class: 'ib', title: '+5 s (→)', 'aria-label': 'Forward 5 seconds', onclick: () => this.pb.seek(this.pb.t + CFG.SEEK_STEP_MS, 1) }, icon('fwd')),
+          el('button', { class: 'ib', title: 'Next round (Shift + →)', 'aria-label': 'Next round', onclick: () => this.stepRound(1) }, icon('next'))),
+        el('div', { class: 'clock', 'aria-live': 'off' }, this.timeNow, ' ', this.timeTotal, this.clockSub),
+        this.roundInfo, this.roundBtns,
+        el('span', { class: 'grow' }),
+        el('div', { class: 'view-togs' }, this.xrayBtn, this.hudBtn, this.chatBtn, this.dmgBtn),
+        el('div', { class: 'speed-seg' }, this.speedBtn, this.speedPop),
+        el('div', { class: 'snd' }, this.snd.mute, this.snd.vol, this.snd.val),
+        el('div', { class: 'bar-r' },
+          el('label', { class: 'pill range-pill', title: 'Replay range: the whole match or one round' }, scopeSel),
+          el('span', { class: 'marks' }, this.markBtns.a, this.markBtns.b), this.exportBtn)));
 
     // shared display options (both views): the Layers popover of the rail (main.js)
     const sw = (label, key, title, small) => C4.ui.switchRow(label,
@@ -186,6 +255,7 @@ export class Replay {
     }
     if (i < 0) for (const t of d.halftimes || []) markers.push({ t: t.t != null ? t.t : t, kind: 'half' });
     this.timeline.set(range, markers, { skips: this.pb.skips, base: this.base, marks: this.timelineMarks(range) });
+    this.buildRoundBtns();
     this.buildFeed(range);
     this.emit('scope');
     this.pb.invalidate();
@@ -199,6 +269,210 @@ export class Replay {
     for (const k of ['a', 'b']) { this.markBtns[k].classList.toggle('active', s[k] != null); this.markBtns[k].setAttribute('aria-pressed', String(s[k] != null)); }
     this.timeline.setSelection(s);
     this.emit('selection-range');
+  }
+
+  /** no player is in a team (free-for-all): the 'spectator' side holds the players */
+  noTeams() { return !this.d.players.some(p => p.team === 'A' || p.team === 'B'); }
+
+  /* ---------- the player bar: rounds, speed, sound ---------- */
+  /** the numbered rounds of the demo (the ones the scoreboard counts, an interrupted one too), as the timeline labels them */
+  numberedRounds() {
+    const out = [];
+    this.d.rounds.forEach((r, k) => { if (r.kind === 'round' || r.kind === 'interrupted') out.push({ r, k, n: parseInt(r.label, 10), jump: Math.max(this.match.live[k], k ? this.d.rounds[k - 1].segEnd + 1 : 0) }); });
+    return out;
+  }
+
+  /** a button per numbered round (shown on wide windows, css): a click jumps to its start; the current one is lit, the
+   *  ones played are underlined in the winner's colour (frame) */
+  buildRoundBtns() {
+    const box = this.roundBtns, rs = this.numberedRounds(), halves = new Set();
+    clear(box);
+    this.roundBtnList = [];
+    let lastHalf = null;
+    for (const x of rs) {
+      if (lastHalf != null && x.r.half !== lastHalf) box.append(el('span', { class: 'rb-gap', 'aria-hidden': 'true' }));
+      lastHalf = x.r.half;
+      halves.add(x.r.half);
+      const win = x.r.winnerTeam === 'A' || x.r.winnerTeam === 'B' ? x.r.winnerTeam : null;
+      const b = el('button', { type: 'button', class: 'rb', title: 'Round ' + x.r.label.replace('*', '') + (win ? ' – won by ' + this.app.teamName(win) : ''),
+        style: win ? { '--wc': this.app.teamColor(win) } : null, onclick: () => this.gotoRound(x.k) }, String(x.n));
+      box.append(b);
+      this.roundBtnList.push({ b, x, end: x.r.end != null ? x.r.end : x.r.segEnd });
+    }
+    this.roundBtnsKey = null;
+    this.fitRoundBtns();
+  }
+  /** the round buttons in the round text's place where all of them fit in the bar's row (the window's width, the number
+   *  of rounds); else the text ("Round 17 / 24 · 2nd half") as before. The test is made with the text out of the row:
+   *  the buttons get its room */
+  fitRoundBtns() {
+    const box = this.roundBtns, info = this.roundInfo;
+    info.classList.add('off');
+    box.classList.remove('nofit');
+    const fit = (this.roundBtnList || []).length > 0 && box.scrollWidth <= box.clientWidth + 1;
+    box.classList.toggle('nofit', !fit);
+    info.classList.toggle('off', fit);
+  }
+
+  /** to round k's start (the whole match: a seek; a one-round range: that round's range) */
+  gotoRound(k) {
+    const x = this.numberedRounds().find(y => y.k === k);
+    if (!x) return;
+    if (this.scope >= 0 && this.scope !== k) this.setScope(k);
+    this.pb.seek(Math.max(this.pb.range[0], x.jump));
+    this.pb.invalidate();
+  }
+
+  /** the previous / next numbered round: back goes to the current round's start first (after its first 3 s) */
+  stepRound(dir) {
+    const rs = this.numberedRounds(), t = this.pb.t;
+    if (!rs.length) return;
+    let cur = -1;
+    for (let i = 0; i < rs.length; i++) if (rs[i].jump <= t + 1) cur = i;
+    let to;
+    if (dir < 0) to = cur >= 0 && t - rs[cur].jump > 3000 ? cur : cur - 1;
+    else to = cur + 1;
+    if (to < 0 || to >= rs.length) return;
+    this.gotoRound(rs[to].k);
+  }
+
+  /** the playback speed - one of the list (CFG.SPEEDS); any other (one not offered, e.g. faster than the fastest) becomes the nearest of it */
+  setSpeed(s) {
+    const L = CFG.SPEEDS;
+    if (!L.includes(s)) s = L.reduce((a, b) => (Math.abs(Math.log(b / s)) < Math.abs(Math.log(a / s)) ? b : a), 1);
+    if (!Number.isFinite(s) || s <= 0) s = 1;
+    this.pb.speed = s; this.pb.invalidate();
+  }
+  /** the speed menu open / closed (open: toggled); it closes on a choice, a click elsewhere, Escape */
+  speedMenu(open = this.speedPop.hidden) {
+    if (open === !this.speedPop.hidden) return;
+    this.speedPop.hidden = !open;
+    this.speedBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      const close = e => {
+        if (e.type === 'keydown' ? e.key !== 'Escape' : this.speedPop.contains(e.target) || this.speedBtn.contains(e.target)) return;
+        if (e.type === 'keydown') { e.stopPropagation(); this.speedBtn.focus(); }
+        this.speedMenu(false);
+      };
+      this.speedClose = close;
+      document.addEventListener('pointerdown', close, true);
+      document.addEventListener('keydown', close, true);
+      const cur = this.speedBtns.find(b => Number(b.dataset.speed) === this.pb.speed);
+      if (cur) cur.focus();
+    } else if (this.speedClose) {
+      document.removeEventListener('pointerdown', this.speedClose, true);
+      document.removeEventListener('keydown', this.speedClose, true);
+      this.speedClose = null;
+    }
+  }
+  /** the next slower / faster speed of the list (keys − / +) */
+  stepSpeed(dir) {
+    const L = CFG.SPEEDS, i = L.indexOf(this.pb.speed);
+    const j = i < 0 ? L.indexOf(1) : Math.max(0, Math.min(L.length - 1, i + dir));
+    this.setSpeed(L[j]);
+  }
+
+  /** X-ray: the next of off / players / players + names - the 3D view's own setting (Display: X-Ray, key X; remembered) */
+  cycleXray() {
+    const v = this.views['3d'];
+    if (!v || this.view !== v || !v.setXray) return;
+    const modes = ['off', 'players', 'names'], i = modes.indexOf(v.xrayMode);
+    v.setXray(modes[(i + 1) % modes.length], true);
+    this.syncToggles();
+  }
+  /** the HUD over the view on / off (H): the game's HUD and kill feed in 3D, the players' names in 2D and 3D */
+  setHudHidden(on) {
+    this.hudHidden = !!on;
+    this.session.hudHidden = this.hudHidden;
+    const v = this.views['3d'];
+    if (v) v.needsRender = true;
+    this.emit('options');
+    this.pb.invalidate();
+    this.syncToggles();
+  }
+  /** the chat over the view on / off (T); remember: the choice of the user, kept for the visit (another demo starts with it) */
+  setChat(on, remember = true) {
+    this.chatOn = !!on;
+    if (remember) this.session.chat = this.chatOn;
+    this.chat.setOn(this.chatOn);
+    this.pb.invalidate();
+    this.syncToggles();
+  }
+  /** the hits at the players hit on / off (G) - only where the demo has hits (else the button is disabled); the choice is
+   *  kept for the visit (a demo with hits after one without starts with it on) */
+  setDamage(on, remember = true) {
+    if (remember && this.hasHits) this.session.damage = !!on;
+    this.damageOn = !!on && this.hasHits;
+    const v = this.views['3d'];
+    if (v && v.setHitDamage) v.setHitDamage(this.damageOn);
+    this.pb.invalidate();
+    this.syncToggles();
+  }
+  /** the X-ray, HUD, Chat and Damage buttons follow the state (also the Display section's X-Ray and key X) */
+  syncToggles() {
+    const v = this.views['3d'], on3d = !!(v && this.view === v), mode = v ? v.xrayMode : 'off';
+    const key = on3d + '|' + mode + '|' + this.hudHidden + '|' + this.chatOn + '|' + this.damageOn;
+    if (key === this.togKey) return;
+    this.togKey = key;
+    const X = this.xrayBtn, text = { off: 'X-ray: off', players: 'X-ray', names: 'X-ray + names' }[mode] || 'X-ray: off';
+    X.firstChild.textContent = text;
+    X.disabled = !on3d;
+    X.classList.toggle('active', on3d && mode !== 'off');
+    X.setAttribute('aria-pressed', String(on3d && mode !== 'off'));
+    X.title = on3d ? 'X-ray: players through walls; + names: their names too (X cycles off / X-ray / X-ray + names)' : 'X-ray works in the 3D view';
+    const H = this.hudBtn;
+    H.firstChild.textContent = this.hudHidden ? 'HUD: off' : 'HUD';
+    H.classList.toggle('active', !this.hudHidden);
+    H.setAttribute('aria-pressed', String(!this.hudHidden));
+    const C = this.chatBtn;
+    C.firstChild.textContent = this.chatOn ? 'Chat' : 'Chat: off';
+    C.classList.toggle('active', this.chatOn);
+    C.setAttribute('aria-pressed', String(this.chatOn));
+    C.title = 'The in-game chat over the view on / off (T)' + (this.chat && this.chat.empty ? ' - no chat in this demo' : '');
+    const D = this.dmgBtn, amounts = this.hasHits && hitMarks(this.d).amounts;
+    D.firstChild.textContent = this.damageOn ? 'Damage' : 'Damage: off';
+    D.disabled = !this.hasHits;
+    D.classList.toggle('active', this.damageOn);
+    D.setAttribute('aria-pressed', String(this.damageOn));
+    D.title = !this.hasHits ? 'No damage data in this demo'
+      : 'The hits at the players hit on / off (G): ' + (amounts ? 'the damage and body part (the hits the demo has no amount for: the body part)' : 'the body part hit - this demo has no damage amounts');
+  }
+
+  /** the 3D view's sound, when it can play: the view shown and its sounds loaded */
+  soundView() { const v = this.views['3d']; return v && this.view === v && v.sound ? v : null; }
+  toggleMute() {
+    const v = this.soundView();
+    if (!v) return;
+    v.soundBtn.checked = !v.soundWanted;
+    v.soundBtn.dispatchEvent(new Event('change'));
+    this.syncSound();
+  }
+  setVolume(x) {
+    const v = this.soundView();
+    if (!v) return;
+    v.soundVol.value = String(x);
+    v.soundVol.dispatchEvent(new Event('input'));
+    // (moving the volume up from silence also turns the sound on, as a player's volume does)
+    if (x > 0 && !v.soundWanted) this.toggleMute();
+    this.syncSound();
+  }
+  /** the bar's sound controls follow the 3D view's (also when its Display section, Reset or a reload changed them) */
+  syncSound() {
+    const v = this.views['3d'], on = this.soundView();
+    const vol = v ? v.soundVolume : null, wanted = v ? v.soundWanted : null;
+    const key = (on ? 1 : 0) + '|' + vol + '|' + wanted + '|' + (this.view && this.view.key);
+    if (key === this.snd.key) return;
+    this.snd.key = key;
+    const S = this.snd, muted = !on || !wanted || vol === 0;
+    S.mute.disabled = S.vol.disabled = !on;
+    S.mute.classList.toggle('muted', muted);
+    S.mute.replaceChildren(icon(muted ? 'mute' : 'sound'));
+    S.mute.setAttribute('aria-pressed', String(!!on && !wanted));
+    S.mute.title = !on ? (this.view && this.view.key === '3d' ? 'The sounds are loading (or switched off by the link)' : 'Sound plays in the 3D view') : wanted ? 'Mute (M)' : 'Unmute (M)';
+    S.vol.title = S.mute.title === 'Mute (M)' || S.mute.title === 'Unmute (M)' ? 'Volume' : S.mute.title;
+    if (vol != null) S.vol.value = String(vol);
+    S.vol.style.setProperty('--val', (100 * Number(S.vol.value)) + '%');
+    S.val.textContent = on ? (wanted ? Math.round(100 * vol) + ' %' : 'Muted') : '';
   }
 
   /* ---------- kill & bomb feed (side panel) ---------- */
@@ -255,34 +529,115 @@ export class Replay {
     this.feedTarget = null;
     this.feedSeps = new Map();          // round index -> separator node
     this.feedSepCurrent = -1;
+    this.feedSepList = [];              // every separator: {node, round, items (its entries)}
     const items = [];
     for (const k of d.kills) if (k.t >= range[0] && k.t <= range[1]) items.push({ t: k.t, kill: k });
     for (const e of d.events) if ((e.type === 'bomb_planted' || e.type === 'bomb_defused') && e.t >= range[0] && e.t <= range[1]) items.push({ t: e.t, ev: e });
     items.sort((a, b) => a.t - b.t);
     const seps = this.separators(range);
-    let si = 0;
+    let si = 0, cur = null;
     const addSep = sp => {
       const node = el('div', { class: 'feed-sep' + (sp.half ? ' half' : ''), title: sp.round != null ? 'Jump to the start of the round' : null,
         onclick: sp.round != null ? () => this.pb.seek(sp.jump) : null }, el('span', null, sp.label));
       if (sp.round != null) { node.dataset.round = String(sp.round); node.dataset.t = String(sp.jump); this.feedSeps.set(sp.round, node); }
       box.append(node);
+      this.feedSepList.push(cur = { node, round: sp.round != null ? sp.round : null, items: [] });
     };
     for (const it of items) {
       while (si < seps.length && seps[si].t <= it.t) addSep(seps[si++]);
-      const i = this.evItems.length;
-      // the click: 2 s before the entry, and this entry the highlighted one until the playback passes it (the
-      // highlight is otherwise the latest entry at or before the time - 2 s before, the one above it)
-      const node = el('div', { class: 'map-ev future', title: 'Jump to 2 s before', onclick: () => { this.feedTarget = i; this.pb.seek(it.t - 2000); } },
-        el('span', { class: 'time' }, fmtTime(it.t - this.base)),
-        C4.ui.phaseBadge(C4.rounds.phaseAt(d.phases, it.t)),
-        el('span', { class: 'tl-what' }, it.kill ? C4.ui.killNodes(this.app, it.kill) : el('span', { style: { color: 'var(--warn)' } }, it.ev.text)));
+      const i = this.evItems.length, ri = C4.events.roundAt(d.rounds, it.t);
+      // the click: JUMP_BEFORE_MS (2 s) before the entry, and this entry the highlighted one until the playback passes it
+      // (the highlight is otherwise the latest entry at or before the time - 2 s before, the one above it)
+      const go = () => { this.feedTarget = i; this.pb.seek(it.t - CFG.JUMP_BEFORE_MS); };
+      const node = it.kill ? this.feedRow(it, ri, go) : el('div', { class: 'map-ev kf-bomb future', title: 'Jump to ' + jumpText(), onclick: go },
+        el('span', { class: 'time' }, fmtTime(it.t - this.base)), el('span', { class: 'kf-what' }, it.ev.text));
       node.dataset.t = String(it.t);
       box.append(node);
-      this.evItems.push({ t: it.t, node });
+      const entry = { t: it.t, node, kill: it.kill || null, round: ri };
+      this.evItems.push(entry);
+      if (cur) cur.items.push(entry);
     }
     while (si < seps.length) addSep(seps[si++]);
-    if (!items.length) box.append(el('div', { class: 'empty' }, 'No kills or bomb events in this range.'));
+    this.feedEmpty = el('div', { class: 'empty', hidden: !!items.length }, items.length ? 'No kill matches the filters.' : 'No kills or bomb events in this range.');
+    box.append(this.feedEmpty);
+    this.buildFeedFilters();
+    this.applyFeedFilter();
   }
+
+  /** a kill as a row of the table: time, attacker, weapon (with the headshot icon), victim - the round is the separator above
+   *  (and the time's tooltip) */
+  feedRow(it, ri, go) {
+    const k = it.kill, parts = C4.ui.killNodes(this.app, k).filter(Boolean);
+    // (killNodes: [attacker, weapon, victim, badges] - or without the attacker: a suicide, the world, an entity)
+    const byPlayer = !(parts[0].classList && parts[0].classList.contains('kf-weapon'));
+    const att = byPlayer ? parts.shift() : el('span', { class: 'dim' }, k.suicide ? 'suicide' : k.world ? 'world' : 'entity');
+    const slot = parts.shift(), victim = parts.shift(), extra = parts.filter(n => !(n.classList && n.classList.contains('kf-note')));
+    const phase = C4.rounds.phaseAt(this.d.phases, it.t);
+    const r = ri >= 0 ? this.d.rounds[ri] : null;
+    if (phase && phase !== 'live' && r && (r.kind === 'round' || r.kind === 'interrupted')) extra.push(C4.ui.phaseBadge(phase));
+    return el('div', { class: 'map-ev kf-row future' + (k.headshot ? ' hs' : ''), title: 'Jump to ' + jumpText(), onclick: go },
+      el('span', { class: 'time', title: r ? this.roundName(r) : null }, fmtTime(it.t - this.base)),
+      el('span', { class: 'kf-att' }, att), el('span', { class: 'kf-w' }, slot), el('span', { class: 'kf-vic' }, victim, ...extra));
+  }
+  roundName(r) { return r.kind === 'knife' ? 'Knife round' : r.kind === 'prematch' ? 'Warm-up round' : r.kind === 'aftermatch' ? 'After the match' : 'Round ' + r.label.replace('*', ''); }
+
+  /** the feed's filters: the round, a player (attacker or victim), only headshots; kept over a new range where they still
+   *  apply. Not remembered (they belong to the demo) */
+  buildFeedFilters() {
+    const F = this.dom.filters;
+    if (!F) return;
+    const d = this.d, prev = this.feedFilter || { round: -1, player: null, hs: false };
+    const rounds = this.feedSepList.filter(s => s.round != null).map(s => s.round);
+    this.feedFilter = { round: rounds.includes(prev.round) ? prev.round : -1, player: prev.player, hs: prev.hs };
+    const roundSel = el('select', { class: 'ff-round', 'aria-label': 'Filter the kill feed by round', onchange: e => { this.feedFilter.round = Number(e.target.value); this.applyFeedFilter(); } },
+      el('option', { value: '-1' }, 'All rounds'), rounds.map(k => el('option', { value: String(k) }, this.roundName(d.rounds[k]))));
+    const playerSel = el('select', { class: 'ff-player', 'aria-label': 'Filter the kill feed by player', onchange: e => { this.feedFilter.player = e.target.value === '' ? null : Number(e.target.value); this.applyFeedFilter(); } },
+      el('option', { value: '' }, 'All players'),
+      d.teams.filter(t => t.key === 'A' || t.key === 'B').map(t => el('optgroup', { label: this.app.teamName(t.key) },
+        d.players.filter(p => p.team === t.key).map(p => el('option', { value: String(p.client) }, p.cleanName)))),
+      // the players without a team who are in the feed: every player in free-for-all (no group), else under "Others"
+      (() => {
+        const inFeed = new Set(); for (const k of d.kills) { inFeed.add(k.attacker); inFeed.add(k.victim); }
+        const rest = d.players.filter(p => p.team !== 'A' && p.team !== 'B' && inFeed.has(p.client)).map(p => el('option', { value: String(p.client) }, p.cleanName));
+        return !rest.length ? null : this.noTeams() ? rest : el('optgroup', { label: 'Others' }, rest);
+      })());
+    const hsBtn = el('button', { type: 'button', class: 'chip-btn ff-hs', title: 'Only headshots', 'aria-pressed': 'false', onclick: () => { this.feedFilter.hs = !this.feedFilter.hs; this.applyFeedFilter(); } }, 'HS');
+    const reset = el('button', { type: 'button', class: 'ib x-btn ff-reset', title: 'Clear the filters', 'aria-label': 'Clear the filters',
+      onclick: () => { this.feedFilter = { round: -1, player: null, hs: false }; this.applyFeedFilter(); } }, icon('x', 's'));
+    roundSel.value = String(this.feedFilter.round);
+    playerSel.value = this.feedFilter.player == null ? '' : String(this.feedFilter.player);
+    this.ff = { roundSel, playerSel, hsBtn, reset };
+    F.replaceChildren(el('div', { class: 'ff-row' }, roundSel, playerSel, hsBtn, reset),
+      el('div', { class: 'kf-cols', 'aria-hidden': 'true' }, el('span', null, 'Time'), el('span', null, 'Attacker'), el('span', { class: 'c' }, 'Weapon'), el('span', null, 'Victim')));
+  }
+
+  /** the entries the filters let through (a bomb event only without a player or headshot filter), the separators of the
+   *  rounds that keep an entry, the count */
+  applyFeedFilter() {
+    const f = this.feedFilter || { round: -1, player: null, hs: false }, on = f.round >= 0 || f.player != null || f.hs;
+    let n = 0, all = 0, shown = 0;
+    for (const it of this.evItems || []) {
+      let ok = f.round < 0 || it.round === f.round;
+      if (ok && (f.player != null || f.hs)) ok = !!it.kill && (f.player == null || it.kill.attacker === f.player || it.kill.victim === f.player) && (!f.hs || !!it.kill.headshot);
+      it.node.hidden = !ok;
+      if (it.kill) { all++; if (ok) n++; }
+      if (ok) shown++;
+    }
+    for (const s of this.feedSepList || []) s.node.hidden = on && !(f.round >= 0 ? s.round === f.round : s.items.some(x => !x.node.hidden));
+    if (this.feedEmpty && this.evItems.length) this.feedEmpty.hidden = shown > 0;
+    if (this.dom.count) setText(this.dom.count, on ? n + ' of ' + all + ' kills' : all + (all === 1 ? ' kill' : ' kills'));
+    if (this.ff) {
+      this.ff.roundSel.value = String(f.round);
+      this.ff.playerSel.value = f.player == null ? '' : String(f.player);
+      this.ff.hsBtn.setAttribute('aria-pressed', String(!!f.hs));
+      this.ff.hsBtn.classList.toggle('on', !!f.hs);
+      this.ff.reset.classList.toggle('off', !on);
+      this.ff.reset.disabled = !on;
+    }
+    const c = this.evCurrent >= 0 && this.evItems[this.evCurrent];
+    if (c && !c.node.hidden) this.scrollFeedTo(c.node);
+  }
+
 
   /* ---------- team panel: players of the round at the playback time ---------- */
   buildTeamPanel() {
@@ -321,8 +676,9 @@ export class Replay {
       const ps = d.players.filter(p => p.team === t.key && withPos(p));
       if (ps.length) addCard(t.key, t.name, ps, app.teamColor(t.key));
     }
+    // (no teams - free-for-all: every player is on the 'spectator' side, and they are the players, not spectators)
     const specs = d.players.filter(p => p.team !== 'A' && p.team !== 'B' && withPos(p));
-    if (specs.length) addCard(null, 'Spectators', specs, app.teamColor('spectator'));
+    if (specs.length) addCard(null, this.noTeams() ? 'Players' : 'Spectators', specs, app.teamColor('spectator'));
   }
 
   playerRow(p, rows) {
@@ -346,7 +702,8 @@ export class Replay {
     const d = this.d, M = this.match;
     const r = M.roundAtOrBefore(t);
     const phase = C4.rounds.phaseAt(d.phases, t);
-    setText(this.rp.title, r ? (r.kind === 'round' ? 'Round ' + r.label : r.kind === 'knife' ? 'Knife round' : r.kind === 'prematch' ? 'Pre-match round' : 'Aftermatch') : 'Before the first round');
+    // (a demo without any round - free-for-all, a recording without round logic: "Match", not "Before the first round")
+    setText(this.rp.title, r ? (r.kind === 'round' ? 'Round ' + r.label : r.kind === 'knife' ? 'Knife round' : r.kind === 'prematch' ? 'Pre-match round' : 'Aftermatch') : d.rounds.length ? 'Before the first round' : 'Match');
     let st;
     if (phase === 'halftime') st = 'Halftime';
     else if (phase === 'timeout') st = 'Timeout';
@@ -426,6 +783,36 @@ export class Replay {
     return r;
   }
 
+  /** the bar's speed, round and sound state (each written only when it changed) */
+  updateBar(t, ri) {
+    if (this.shownSpeed !== this.pb.speed) {
+      this.shownSpeed = this.pb.speed;
+      this.speedVal.textContent = this.pb.speed + '×';
+      this.speedBtn.classList.toggle('active', this.pb.speed !== 1);
+      for (const b of this.speedBtns) { const on = Number(b.dataset.speed) === this.pb.speed; b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on)); }
+    }
+    const r = ri >= 0 ? this.d.rounds[ri] : null, list = this.roundBtnList || [];
+    let played = 0;
+    for (const x of list) if (x.end <= t) played++;
+    const key = ri + '|' + played;
+    if (key !== this.roundBtnsKey) {
+      this.roundBtnsKey = key;
+      for (const x of list) { x.b.classList.toggle('cur', x.x.k === ri); x.b.classList.toggle('done', x.end <= t); }
+      const last = list.length ? list[list.length - 1].x : null, hi = this.d.halfInfo || {};
+      const numbered = r && (r.kind === 'round' || r.kind === 'interrupted');
+      const ord = n => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
+      // (r.half counts from 1: build.js, with the halves played before the recording)
+      const half = numbered && !hi.unknown && r.half >= 1 ? ' · ' + ord(r.half) + ' half' : '';
+      // (the compact bar - 1100 to 1679 px - has less room: "17 / 24", the whole text as its tooltip; the timeline shows
+      // the halftime)
+      const full = numbered ? 'Round ' + r.label.replace('*', '') + (last ? ' / ' + last.n : '') + half : r ? this.rp.title.textContent : '';
+      setText(this.roundInfo, COMPACT.matches && numbered ? r.label.replace('*', '') + (last ? ' / ' + last.n : '') : full);
+      if (this.roundInfo.title !== full) this.roundInfo.title = full;
+    }
+    this.syncSound();
+    this.syncToggles();
+  }
+
   /* ---------- one frame ---------- */
   frame(t) {
     const r = C4.events.roundAt(this.d.rounds, t);
@@ -441,18 +828,20 @@ export class Replay {
     this.timeline.setCurrent(r);
     this.timeline.setTime(t);
     this.updateTeamPanel(t);
+    this.updateBar(t, r);
     // the score pill: the rounds won up to now (the final score only on request: overview.js)
     C4.tabs.overview.update(this.scoreNow, this.rp.title.textContent, rl ? rl.split(' · ')[1] || '' : '', this.match.bombTimer(t),
       { A: this.match.factionAt('A', t), B: this.match.factionAt('B', t) });
     if (this.view) this.view.draw(t);
+    this.chat.update(t);
     C4.mapStats.refresh();
     // feed: the latest entry highlighted and kept in view, the ones after the playback time dimmed - a clicked entry
-    // (feedTarget) is the highlighted one from the 2 s before it until the playback passes it
+    // (feedTarget) is the highlighted one from the JUMP_BEFORE_MS before it until the playback passes it
     if (this.evItems && this.evItems.length) {
       let cur = -1;
       for (let i = 0; i < this.evItems.length; i++) if (this.evItems[i].t <= t) cur = i; else break;
       const tg = this.feedTarget != null ? this.evItems[this.feedTarget] : null;
-      if (tg && t >= tg.t - 2001 && t < tg.t) cur = this.feedTarget;
+      if (tg && t >= tg.t - CFG.JUMP_BEFORE_MS - 1 && t < tg.t) cur = this.feedTarget;
       else this.feedTarget = null;
       if (cur !== this.evCurrent) {
         const prev = this.evCurrent;
@@ -480,6 +869,7 @@ export class Replay {
   /** keep a feed entry in view (centred when it left the box); positions relative to the box itself -
    *  offsetTop counts from the nearest positioned ancestor, which is not the feed */
   scrollFeedTo(n) {
+    if (n.hidden) return;                              // (left out by the filters)
     const box = this.dom.feed, b = box.getBoundingClientRect(), r = n.getBoundingClientRect();
     if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += (r.top - b.top) - (box.clientHeight - r.height) / 2;
   }
@@ -495,6 +885,10 @@ export class Replay {
   }
 
   destroy() {
+    if (this.barObserver) this.barObserver.disconnect();
+    this.speedMenu(false);
+    if (this.chat) this.chat.destroy();
+    COMPACT.removeEventListener('change', this.onCompact);
     this.pb.stop();
     this.pb.onFrame = () => {};
     C4.mapStats.close();

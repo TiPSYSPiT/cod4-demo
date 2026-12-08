@@ -33,6 +33,13 @@ export function fadeHint(node, ms = 4000) {
   node._fadeTimer = setTimeout(() => node.classList.add('faded'), ms);
 }
 
+/** the view is closed: its hint's fade timer cancelled - the timer holds the node, and through the node's parents the
+ *  closed view and its demo would stay alive until it runs (up to ms after the last fadeHint) */
+export function dropHint(node) {
+  clearTimeout(node._fadeTimer);
+  node._fadeTimer = 0;
+}
+
 /** show a hint and keep it (a message that matters: e.g. the followed player is not visible) */
 export function holdHint(node) {
   clearTimeout(node._fadeTimer);

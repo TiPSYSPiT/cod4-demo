@@ -16,8 +16,27 @@ export class WorldTracer {
     this.built = false;
   }
 
+  /** the hierarchy now (a trace that needs it before buildSliced is done) */
   build() {
     if (this.built) return;
+    const it = this.steps();
+    while (!it.next().done) { /* to the end */ }
+  }
+  /** the hierarchy in slices of about budget ms, the page getting a turn between them (yieldFn: a promise) - a whole map's
+   *  at once stopped the page for up to 3 s (Firefox, mp_coastal); a build() meanwhile makes this one stop, and so does
+   *  wanted() turning false (the map was left) */
+  async buildSliced(yieldFn, budget = 8, wanted = () => true) {
+    if (this.built) return;
+    const it = this.steps();
+    let t0 = performance.now();
+    while (!this.built && wanted()) {
+      if (it.next().done) return;
+      if (performance.now() - t0 > budget) { await yieldFn(); t0 = performance.now(); }
+    }
+  }
+  /** the build as a generator: it yields every few thousand triangles / nodes; the result is kept at the end, unless
+   *  another build finished first */
+  *steps() {
     const n = this.I.length / 3, P = this.P, I = this.I;
     const tris = new Uint32Array(n);
     const cx = new Float32Array(n), cy = new Float32Array(n), cz = new Float32Array(n);
@@ -25,6 +44,7 @@ export class WorldTracer {
       tris[t] = t;
       const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
       cx[t] = (P[a] + P[b] + P[c]) / 3; cy[t] = (P[a + 1] + P[b + 1] + P[c + 1]) / 3; cz[t] = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+      if ((t & 4095) === 4095) yield;
     }
     const maxNodes = 8 * Math.ceil(n / LEAF) + 64;
     const bmin = new Float32Array(3 * maxNodes), bmax = new Float32Array(3 * maxNodes);
@@ -32,8 +52,11 @@ export class WorldTracer {
     let nodes = 0;
     const C = [cx, cy, cz];
     const stack = [[0, n, nodes++]];
+    let work = 0;
     while (stack.length) {
       const [lo, hi, node] = stack.pop();
+      work += hi - lo;
+      if (work > 16384) { work = 0; yield; }
       // bounds of the triangles
       let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
       for (let k = lo; k < hi; k++) {
@@ -65,6 +88,7 @@ export class WorldTracer {
       child[2 * node] = left; child[2 * node + 1] = right;
       stack.push([lo, mid, left], [mid, hi, right]);
     }
+    if (this.built) return;
     this.tris = tris; this.bmin = bmin; this.bmax = bmax; this.child = child; this.nodes = nodes;
     this.built = true;
   }

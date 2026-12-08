@@ -14,6 +14,7 @@ import { upperBound } from '../app/match.js';
 import { Controllers } from './controllers.js';
 import { setObjectLighting } from './lighting.js';
 import { declutter } from './xray.js';
+import { hitsAt, hitLabel } from '../app/hitMarks.js';
 
 const C4 = window.C4;
 const CFG = C4.mapConfig;
@@ -546,16 +547,10 @@ export class Actors {
     return out;
   }
 
-  /** the demo's CODTV hits (codtvDamage: every shooter), sorted by time */
-  damageHits() {
-    if (this._dmgHits) return this._dmgHits;
-    this._dmgHits = ((this.M.d && this.M.d.codtvDamage) || []).slice().sort((a, b) => a.t - b.t);
-    return this._dmgHits;
-  }
-
-  /** "84 neck" over the player the watched shooter just hit, and a cross on the impact. Stays 2.5 s. */
-  projectHitDamage(camera, w, h, t, shooter) {
-    const LIFE = 2500;
+  /** the Damage button's hits (the player bar, key G - hitMarks.js): over each player hit in the last HIT_LIFE "84 head" (the
+   *  body part alone where the demo has no amount), rising and fading; a head hit in yellow, the lethal one in red; a cross on
+   *  the impact where the demo has it (CODTV). Every shooter's hits, in step with the playback */
+  projectHitDamage(camera, w, h, t) {
     const onScreen = p => p.z < 1 && p.x > -1.1 && p.x < 1.1 && p.y > -1.1 && p.y < 1.1;
     const px = (p, ww, hh) => [(p.x + 1) / 2 * ww, (1 - p.y) / 2 * hh];
     const nodes = this.dmgNodes || (this.dmgNodes = []);
@@ -563,39 +558,39 @@ export class Actors {
     const v = this._dmgV || (this._dmgV = new THREE.Vector3());
     const impact = this._dmgP || (this._dmgP = new THREE.Vector3());
     let n = 0, m = 0;
-    if (this.hitDamage && shooter != null) {
-      const all = this.damageHits();
-      let lo = 0, hi = all.length;
-      const from = t - LIFE;
-      // (a hit exactly LIFE old has faded out: not drawn - a node at opacity 0 is no hit shown)
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].t <= from) lo = mid + 1; else hi = mid; }
+    if (this.hitDamage && this.M.d) {
       const slot = new Map();
-      for (let i = lo; i < all.length && all[i].t <= t; i++) {
-        const hit = all[i];
-        if (hit.shooter !== shooter) continue;
-        const age = t - hit.t;
-        const fade = String(Math.max(0, 1 - age / LIFE));
-        impact.set(hit.x, hit.y, hit.z).project(camera);
-        if (onScreen(impact)) {
-          const [ix, iy] = px(impact, w, h);
-          let mark = marks[m];
-          if (!mark) {
-            mark = document.createElement('div');
-            mark.className = 'p3-hit';
-            this.layer.append(mark);
-            marks[m] = mark;
+      for (const { h: hit, age } of hitsAt(this.M.d, t)) {
+        const fade = String(Math.max(0, 1 - age));
+        if (hit.x != null) {
+          impact.set(hit.x, hit.y, hit.z).project(camera);
+          if (onScreen(impact)) {
+            const [ix, iy] = px(impact, w, h);
+            let mark = marks[m];
+            if (!mark) {
+              mark = document.createElement('div');
+              mark.className = 'p3-hit';
+              this.layer.append(mark);
+              marks[m] = mark;
+            }
+            mark.style.display = '';
+            mark.style.left = ix.toFixed(1) + 'px';
+            mark.style.top = iy.toFixed(1) + 'px';
+            mark.style.opacity = fade;
+            m++;
           }
-          mark.style.display = '';
-          mark.style.left = ix.toFixed(1) + 'px';
-          mark.style.top = iy.toFixed(1) + 'px';
-          mark.style.opacity = fade;
-          m++;
         }
+        // over the player hit: where he is drawn, else where the demo had him at the hit (else over the impact)
         const it = this.items.get(hit.victim);
         if (it && it.visible && it.sample) {
           const top = it.sample.prone ? 40 : it.sample.crouch ? 70 : 96;
           v.set(it.pos.x, it.pos.y, it.pos.z + top);
-        } else v.set(hit.x, hit.y, hit.z + 18);
+        } else {
+          const s = this.M.sampleAt(hit.victim, hit.t);
+          if (s) v.set(s.x, s.y, s.z + (s.prone ? 40 : s.crouch ? 70 : 96));
+          else if (hit.x != null) v.set(hit.x, hit.y, hit.z + 18);
+          else continue;
+        }
         v.project(camera);
         if (!onScreen(v)) continue;
         const k = slot.get(hit.victim) || 0;
@@ -608,11 +603,13 @@ export class Actors {
           this.layer.append(node);
           nodes[n] = node;
         }
-        const text = hit.hitloc ? hit.damage + ' ' + hit.hitloc : String(hit.damage);
+        const text = hitLabel(hit);
         if (node.textContent !== text) node.textContent = text;
+        node.classList.toggle('head', hit.head && !hit.lethal);
+        node.classList.toggle('kill', hit.lethal);
         node.style.display = '';
         node.style.left = x.toFixed(1) + 'px';
-        node.style.top = (y - (age / LIFE) * 28 - k * 15).toFixed(1) + 'px';
+        node.style.top = (y - age * 28 - k * 15).toFixed(1) + 'px';
         node.style.opacity = fade;
         n++;
       }

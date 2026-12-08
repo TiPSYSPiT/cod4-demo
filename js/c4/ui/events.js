@@ -52,7 +52,7 @@
     };
     const clickable = e => e.type === 'kill' || e.type === 'bomb_planted' || e.type === 'bomb_defused' || e.type === 'damage';
     const list = virtualList(e => {
-      const row = el('div', { class: clickable(e) ? 'clickable' : null, title: clickable(e) ? 'show on the map (2 s before)' : null },
+      const row = el('div', { class: clickable(e) ? 'clickable' : null, title: clickable(e) ? 'show on the map (' + C4.ui.jumpText() + ')' : null },
         el('span', { class: 'time' }, fmtTime(e.t)),
         el('span', { class: 'round' }, C4.ui.roundCell(d, e)),
         el('span', { class: 'type' }, el('span', { class: 'ev-badge', style: { '--chip': COLORS[e.type] } }, labels[e.type])),

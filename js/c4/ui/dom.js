@@ -220,11 +220,16 @@
     rotl: 'M1 4v6h6|M3.5 15a9 9 0 1 0 2.1-9.4L1 10',
     rotr: 'M23 4v6h-6|M20.5 15a9 9 0 1 1-2.1-9.4L23 10',
     panel: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z|M15 3v18',
+    sidebar: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z|M9 3v18',
+    users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2|M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z|M22 21v-2a4 4 0 0 0-3-3.87|M16 3.13a4 4 0 0 1 0 7.75',
     chev: 'm6 9 6 6 6-6',
     play: 'M6 4l15 8-15 8z',
     pause: 'M7 4h3v16H7zM14 4h3v16h-3z',
     back: 'M11 19 2 12l9-7v14z|M22 19l-9-7 9-7v14z',
     fwd: 'M13 19l9-7-9-7v14z|M2 19l9-7-9-7v14z',
+    prev: 'M19 20 9 12l10-8v16z|M5 19V5',
+    next: 'M5 4l10 8-10 8V4z|M19 5v14',
+    mute: 'M11 5 6 9H2v6h4l5 4V5z|m23 9-6 6|m17 9 6 6',
     download: 'M12 3v12|m7 10 5 5 5-5|M5 21h14',
     eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z|M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
     x: 'M18 6 6 18M6 6l12 12',
@@ -266,8 +271,11 @@
     return box;
   }
 
+  /** how far a click on an event jumps before it, as text ("2 s before": mapConfig.JUMP_BEFORE_MS) */
+  const jumpText = () => C4.mapConfig.JUMP_BEFORE_MS / 1000 + ' s before';
+
   C4.ui = { el, append, clear, coloured, fmtTime, fmtRoundTime, na, approx, teamClass, sortableTable, virtualList, PHASES, phaseBadge, roundCell,
-    icon, switchRow, selectRow, segmented };
+    icon, switchRow, selectRow, segmented, jumpText };
   C4.tabs = C4.tabs || {};       // tab modules register here
   // the game's team icons (maps3d/_hud; g_TeamIcon_* name the material)
   const FACTIONS = { faction_128_usmc: ['faction_128_usmc_silver', 'Marines'], faction_128_sas: ['faction_128_sas_black', 'SAS'],

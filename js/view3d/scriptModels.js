@@ -155,7 +155,8 @@ export class ScriptModels {
     this.group = new THREE.Group();
     this.group.name = 'script models';
     this.items = this.build(spawns || [], M.d.scriptEnts || []);
-    this.meshes = new Map();                  // item -> {name, mesh}
+    this.meshes = new Map();                  // item -> {name, mesh}: the one shown
+    this.pools = new Map();                   // item -> model name -> {name, mesh, lg, at, state}: every one made (update)
     this.tmpM = new THREE.Matrix4();
     this.tmpA = [0, 0, 0]; this.tmpB = [0, 0, 0];
     this.rounds = (M.d.rounds || []).map(r => [r.segStart, r.segEnd]);
@@ -305,8 +306,13 @@ export class ScriptModels {
           this.load(st.model);
           continue;
         }
-        if (entry) { this.group.remove(entry.mesh); if (entry.state) this.staticChanged = true; }
-        entry = this.mesh(model, st.model);
+        // (the item's mesh of each model it showed is kept, hidden: a car and its destroyed state - seeking back and forth
+        // swaps them; a new mesh each time left the old one's materials and lighting texture behind)
+        if (entry) { if (entry.state) this.staticChanged = true; entry.mesh.visible = false; entry.state = null; }
+        let pool = this.pools.get(it);
+        if (!pool) this.pools.set(it, pool = new Map());
+        entry = pool.get(st.model);
+        if (!entry) pool.set(st.model, entry = this.mesh(model, st.model));
         this.meshes.set(it, entry);
       }
       const mesh = entry.mesh;
@@ -352,6 +358,9 @@ export class ScriptModels {
   counts() { return { entities: this.items.length, linked: this.linkedCount, visible: this.visible || 0 }; }
 
   dispose() {
-    for (const { mesh } of this.meshes.values()) for (const m of mesh.material) m.dispose();
+    for (const pool of this.pools.values()) for (const { mesh, lg } of pool.values()) {
+      for (const m of mesh.material) m.dispose();
+      if (lg && lg.uLgVolume && lg.uLgVolume.value) lg.uLgVolume.value.dispose();      // (objectLighting's own 3D texture)
+    }
   }
 }

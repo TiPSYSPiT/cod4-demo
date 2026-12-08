@@ -24,6 +24,8 @@
     /** dir < 0: seeking backwards - a skipped interval is left towards its start
      * (end of the previous segment), otherwise towards its end (live start) */
     seek(t, dir) {
+      // (not a time - NaN from a link's ?t=abc, undefined: ignored; Math.min / max would pass a NaN on to every frame)
+      if (!Number.isFinite(t)) return;
       const clamp = v => Math.min(this.range[1], Math.max(this.range[0], v));
       t = clamp(t);
       const s = this.skipAt(t);
@@ -86,16 +88,16 @@
       this.canvas.setAttribute('role', 'slider');
       this.canvas.setAttribute('tabindex', '0');
       this.canvas.setAttribute('aria-label', 'Timeline (← / → seek 5 s)');
-      this.tip = document.createElement('div');
-      this.tip.className = 'tl-tip';
-      this.tip.setAttribute('aria-hidden', 'true');
-      // the round labels: a lane of their own under the bar (the kill ticks and the head above it, the time over the bar)
+      // (no time bubble over the head: the player bar's clock shows the time; the slider's value text keeps it for assistive
+      // technology)
+      this.valueText = '';
+      // the round labels: a lane of their own under the bar (the kill ticks and the head above it)
       this.lane = document.createElement('div');
       this.lane.className = 'tl-marks';
       this.markTip = document.createElement('div');
       this.markTip.className = 'tl-mark-tip';
       this.markTip.hidden = true;
-      container.append(this.canvas, this.tip, this.lane, this.markTip);
+      container.append(this.canvas, this.lane, this.markTip);
       this.marks = [];
       this.markNodes = new Map();  // round index -> its label, when shown
       this.current = -1;
@@ -146,6 +148,11 @@
       this.base = (opts && opts.base) || 0;
       this.pal = palette();
       this.marks = ((opts && opts.marks) || []).slice().sort((x, y) => x.t - y.t);
+      // the times at which the bar's picture changes besides the head (drawKey): a kill / bomb tick turns from faint to
+      // full, a round's segment from coming to live to played (draw: now >= each of them)
+      const steps = [];
+      for (const m of markers) { steps.push(m.t); if (m.kind === 'seg') steps.push(m.t1, m.end); }
+      this.steps = Float64Array.from(steps.filter(Number.isFinite)).sort();
       this.layoutMarks();
       this.draw();
     }
@@ -234,7 +241,34 @@
       const r = this.lane.getBoundingClientRect();
       tip.style.left = Math.round(Math.max(0, Math.min(r.width - tip.offsetWidth, e.clientX - r.left - tip.offsetWidth / 2))) + 'px';
     }
-    setTime(t) { this.t = t; this.draw(); }
+    /** the playback time: the bar is drawn again only when its picture changes (drawKey) - on a 20 min match the head moves
+     *  a pixel about every second at 1x, and every frame drew the whole bar (a third of the 2D view's script) */
+    setTime(t) {
+      // (while the time moves: skipped when the key is the same; once it stands - paused, a seek - drawn at that exact time,
+      // so a bar at rest is the same picture as before)
+      const moving = t !== this.t;
+      this.t = t;
+      if (this.drawn != null && this.size && (moving ? this.drawKey(t) === this.drawn : this.drawnAt === t)) { this.valueTextAt(t); return; }
+      this.draw();
+    }
+    /** what the picture depends on at time t besides the bar's size, marks and selection (which draw anew themselves): the
+     *  head's place to a quarter of a device pixel (antialiased: no visible difference) and how many marks it has passed */
+    drawKey(t) {
+      const [a, b] = this.range, W = this.size[0], dpr = Math.min(3, window.devicePixelRatio || 1);
+      const xt = this.xAt(Math.min(b, Math.max(a, t)), W);
+      const S = this.steps || [];
+      let lo = 0, hi = S.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (S[m] <= t) lo = m + 1; else hi = m; }
+      return Math.round(xt * dpr * 4) + ':' + lo + ':' + dpr + ':' + W;
+    }
+    /** the slider's value text for assistive technology (changes once a second) */
+    valueTextAt(now) {
+      const tip = C4.ui.fmtTime(Math.max(0, now - this.base));
+      if (this.valueText !== tip) {
+        this.valueText = tip;
+        this.canvas.setAttribute('aria-valuetext', tip + ' of ' + C4.ui.fmtTime(Math.max(0, this.range[1] - this.base)));
+      }
+    }
     /** the range of a video export [a, b] (marked on the bar), or null */
     setBand(band) { this.band = band; this.draw(); }
     /** the user's export selection {a, b} (start / end markers, either may be null), or null */
@@ -302,17 +336,13 @@
         else { g.globalAlpha = m.t > now ? 0.55 : 1; pill(x - 3, x + 3, mid - 5, 10, m.kind === 'defuse' ? P.defuse : P.bomb); }
       }
       g.globalAlpha = 1;
-      // the head: a white dot with a halo, the time above it (DOM tip)
+      // the head: a white dot with a halo
       g.fillStyle = P.halo; g.beginPath(); g.arc(xt, mid, 9 + 4, 0, Math.PI * 2); g.fill();
       g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 8; g.shadowOffsetY = 2;
       g.fillStyle = P.head; g.beginPath(); g.arc(xt, mid, 9, 0, Math.PI * 2); g.fill();
       g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
-      const tip = C4.ui.fmtTime(Math.max(0, now - this.base));
-      if (this.tip.textContent !== tip) {
-        this.tip.textContent = tip;
-        this.canvas.setAttribute('aria-valuetext', tip + ' of ' + C4.ui.fmtTime(Math.max(0, b - this.base)));
-      }
-      this.tip.style.left = Math.round(xt) + 'px';
+      this.valueTextAt(now);
+      this.drawn = this.drawKey(now); this.drawnAt = now;
     }
   }
 

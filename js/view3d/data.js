@@ -94,6 +94,21 @@ export async function fetchVersioned(url, retryHttp = false) {
   return fetchRetry(dataUrl(url), undefined, { delays: [300, 600], http: retryHttp, quiet: true });
 }
 
+/** a JSON file of maps3d/_characters that several parts of the view read (the character library and the hit boxes ask for
+ *  the same index and model files - each had its own request, the index one per model while the first was on its way): one
+ *  request per file and page, the same parsed object for every reader, which must not change it. Unchecked and quiet as
+ *  fetchVersioned (the readers report what is missing); a failed one rejects and is asked for again by the next reader */
+const sharedFiles = new Map();
+export function sharedJSON(url) {
+  let p = sharedFiles.get(url);
+  if (!p) {
+    p = fetchVersioned(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + name(url)); return r.json(); });
+    sharedFiles.set(url, p);
+    p.catch(() => { if (sharedFiles.get(url) === p) sharedFiles.delete(url); });
+  }
+  return p;
+}
+
 /** a JSON file -> object (an HTML page or an LFS pointer named as such) */
 export async function fetchJSON(url, opts) {
   const r = await fetchData(url, opts);
@@ -102,6 +117,19 @@ export async function fetchJSON(url, opts) {
   if (what) return fail(url, r, bytes, name(url) + ': received ' + what + ' (' + bytes.byteLength + ' bytes) instead of JSON');
   try { return JSON.parse(new TextDecoder().decode(bytes)); }
   catch (err) { return fail(url, r, bytes, name(url) + ': not valid JSON (' + bytes.byteLength + ' bytes: ' + err.message + ')'); }
+}
+
+/** fetchJSON once per URL and page (checked and reported as fetchJSON; read by several modules: the HUD's hud.json by its
+ *  pictures and its text) - the same object for every reader, which must not change it; a failed one is asked for again */
+const onceFiles = new Map();
+export function fetchJSONOnce(url) {
+  let p = onceFiles.get(url);
+  if (!p) {
+    p = fetchJSON(url);
+    onceFiles.set(url, p);
+    p.catch(() => { if (onceFiles.get(url) === p) onceFiles.delete(url); });
+  }
+  return p;
 }
 
 /* The maps' binaries are stored gzipped (<file>.gz, tools/export/datafile.py: a third of the space on the site; GitHub

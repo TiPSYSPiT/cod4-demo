@@ -2,8 +2,9 @@
  * from, drawn from the shared Match + Replay state). Renderer, heatmap, heat panel and video export
  * are that viewer's modules (js/c4/ui/map). */
 import '../c4/ui/killfeed.js';                     // C4.killfeed (the dropped weapons' icons)
-import { InfoHint, fadeHint } from '../app/infoHint.js';
+import { InfoHint, fadeHint, dropHint } from '../app/infoHint.js';
 import { fetchRetry, loadImage } from '../app/retry.js';
+import { hitsAt, hitLabel } from '../app/hitMarks.js';
 
 const C4 = window.C4;
 const { el, icon } = C4.ui;
@@ -81,6 +82,7 @@ export class View2D {
     if (this.renderer.offWindow) this.renderer.offWindow();
     if (this.renderer.resizeObs) { this.renderer.resizeObs.disconnect(); this.renderer.resizeObs = null; }
     if (this.heatUi.close) this.heatUi.close();
+    dropHint(this.ctrlHint);
     this.stage.remove();
   }
 
@@ -144,11 +146,42 @@ export class View2D {
       const hi = cl === hover || cl === RP.focus;
       R.drawPlayer(s, M.color(cl), {
         hollow: stale, alpha: stale ? 0.55 : 1, firing: s.firing, highlight: cl === povFollow, hover: hi,
-        label: o.labels || hi ? M.name(cl) + (stale ? ' (' + Math.round(s.age / 1000) + 's ago)' : '') : null
+        label: (o.labels && !(RP.hudHidden && !this.exporting)) || hi ? M.name(cl) + (stale ? ' (' + Math.round(s.age / 1000) + 's ago)' : '') : null
       });
     }
     this.drawBomb(t);
+    if (RP.damageOn) this.drawHits(t);
     if (!this.exporting) this.updateBombTitle();
+  }
+
+  /** the Damage button's hits (the player bar, key G - hitMarks.js): at each player hit in the last HIT_LIFE a ring that
+   *  widens and "84 head" (the body part alone where the demo has no amount) rising and fading; a head hit in yellow, the
+   *  lethal one in red - the Hits tab's colours. At the player's place at the hit */
+  drawHits(t) {
+    const R = this.renderer, g = R.ctx, M = this.M, cs = getComputedStyle(document.documentElement);
+    const col = { body: '#f2f2f4', head: cs.getPropertyValue('--hit-yellow').trim() || '#f5b72a', kill: cs.getPropertyValue('--hit-red').trim() || '#ff5a4a' };
+    const slot = new Map();
+    g.save();
+    g.font = '700 12px ' + (cs.getPropertyValue('--sans').trim() || 'system-ui, sans-serif');
+    g.textAlign = 'center';
+    g.textBaseline = 'bottom';
+    g.lineJoin = 'round';
+    for (const { h, age } of hitsAt(this.R.d, t)) {
+      const s = M.sampleAt(h.victim, h.t);
+      if (!s) continue;
+      const [x, y] = R.pt(s.x, s.y);
+      if (![x, y].every(Number.isFinite)) continue;
+      const c = h.lethal ? col.kill : h.head ? col.head : col.body, a = Math.max(0, 1 - age);
+      g.globalAlpha = a;
+      g.strokeStyle = c; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, 7 + age * 10, 0, Math.PI * 2); g.stroke();
+      const k = slot.get(h.victim) || 0;
+      slot.set(h.victim, k + 1);
+      const ty = y - 14 - age * 18 - k * 14, text = hitLabel(h);
+      g.lineWidth = 3; g.strokeStyle = 'rgba(0, 0, 0, .85)'; g.strokeText(text, x, ty);
+      g.fillStyle = c; g.fillText(text, x, ty);
+    }
+    g.restore();
   }
 
   /** the map's intermission camera (mp_global_intermission) and hurt triggers (trigger_hurt), loaded once */

@@ -474,21 +474,26 @@ function projectileFrame(g, t, gravity = 800) {
  *  decal groups (positions, index: the world mesh; groups: world.json) and the placed prop collision
  *  ({positions: 9 floats per triangle, surface}) in one WorldTracer */
 export function worldTracer(P, I, groups, props) {
-  const keep = [], surf = [];
+  // (typed arrays of the final size, filled in place: a map's indices pushed one by one into plain arrays took ~0.15 s)
+  let n = 0;
+  for (const g of groups) if (!g.decal) for (let k = g.start; k < g.start + g.count; k += 3) n++;
+  const np = props ? props.surface.length : 0;
+  const keep = new Uint32Array((n + np) * 3), surf = new Uint8Array(n + np);
+  let t = 0;
   for (const g of groups) {
     if (g.decal) continue;
-    for (let k = g.start; k < g.start + g.count; k += 3) { keep.push(I[k], I[k + 1], I[k + 2]); surf.push(g.surface || 0); }
+    const sf = g.surface || 0;
+    for (let k = g.start; k < g.start + g.count; k += 3) { keep[3 * t] = I[k]; keep[3 * t + 1] = I[k + 1]; keep[3 * t + 2] = I[k + 2]; surf[t++] = sf; }
   }
-  let pos = P, n = keep.length / 3;
-  const np = props ? props.surface.length : 0;
+  let pos = P;
   if (np) {
     pos = new Float32Array(P.length + props.positions.length);
     pos.set(P); pos.set(props.positions, P.length);
     const v0 = P.length / 3;
-    for (let k = 0; k < np * 3; k++) keep.push(v0 + k);
-    for (let k = 0; k < np; k++) surf.push(props.surface[k]);
+    for (let k = 0; k < np * 3; k++) keep[3 * n + k] = v0 + k;
+    for (let k = 0; k < np; k++) surf[n + k] = props.surface[k];
   }
-  const tr = new WorldTracer(pos, new Uint32Array(keep), new Uint8Array(surf));
+  const tr = new WorldTracer(pos, keep, surf);
   tr.propTriangles = np; tr.worldTriangles = n;
   return tr;
 }
@@ -986,7 +991,8 @@ void main() {
       if (this.animLoad) await Promise.race([this.animLoad, new Promise(r => setTimeout(r, 20000))]);   // and their animations
       if (!this.tracer || !this.shots) return;
       const tracer = this.tracer;
-      tracer.build();
+      await tracer.buildSliced(yieldTask, 8, () => this.tracer === tracer);   // (in slices: a big map's took seconds at once)
+      if (this.tracer !== tracer) return;
       // every shot once, in slices of ~8 ms (the page stays responsive; a shot a frame needs first is traced there, as before)
       let t0 = performance.now();
       for (const { cl, times } of this.shots) for (const ts of times) {
@@ -1848,6 +1854,8 @@ void main() {
   }
 
   dispose() {
+    // (the background work - the hierarchy, every shot's trace - stops: it checks the tracer it began with)
+    this.tracer = null;
     DLIGHTS.count.value = 0;
     for (const list of this.modelPool.values()) for (const m of list) for (const x of m.material) x.dispose();
     for (const b of this.batches.values()) {

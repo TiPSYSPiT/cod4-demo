@@ -55,8 +55,10 @@
       THROTTLE_MS: 250,           // "Up to current time" while playing: at most 4 updates per second
       STORE_KEY: 'cod4demo.heatmap'
     },
-    SPEEDS: [0.5, 1, 2, 4],
+    SPEEDS: [0.25, 0.5, 1, 2, 4],
     SEEK_STEP_MS: 5000,
+    // a click on a kill / bomb / event (the kill feed, the details' Events and Rounds tabs) jumps this far before it
+    JUMP_BEFORE_MS: 2000,
     // team colours: CSS variables --team-blue / --team-red (styles.css), the POV's team is blue
     // (app.teamColor); the map uses them for dots, trails, view cones, death markers, markers, heatmaps
     // video export (exportVideo.js): resolutions = output height in pixels (the width follows the view)

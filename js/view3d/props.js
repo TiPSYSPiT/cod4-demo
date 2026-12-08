@@ -107,6 +107,22 @@ const CULL_M = new THREE.Matrix4();
 
 /** per placement of `list` (indexes into the instances `inst`, stride S) the sphere around the model's geometry there:
  *  [x, y, z, radius] each. P: the vertex positions, lods: the model's LODs that are drawn ({vertexStart, vertexCount}) */
+/** one sphere (THREE.Sphere) around the spheres of placementSpheres ([x, y, z, r] each): their box's centre, the farthest
+ *  sphere's edge from it - an infinite one (no vertex) makes it infinite */
+function unionSphere(sp) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let k = 0; k < sp.length; k += 4) {
+    if (!Number.isFinite(sp[k + 3])) return new THREE.Sphere(new THREE.Vector3(), Infinity);
+    const r = sp[k + 3];
+    x0 = Math.min(x0, sp[k] - r); x1 = Math.max(x1, sp[k] + r); y0 = Math.min(y0, sp[k + 1] - r); y1 = Math.max(y1, sp[k + 1] + r);
+    z0 = Math.min(z0, sp[k + 2] - r); z1 = Math.max(z1, sp[k + 2] + r);
+  }
+  const c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  let far = 0;
+  for (let k = 0; k < sp.length; k += 4) far = Math.max(far, Math.hypot(sp[k] - c.x, sp[k + 1] - c.y, sp[k + 2] - c.z) + sp[k + 3]);
+  return new THREE.Sphere(c, far);
+}
+
 function placementSpheres(P, lods, inst, list, S) {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (const lod of lods) {
@@ -140,6 +156,51 @@ function placementSpheres(P, lods, inst, list, S) {
     out[k * 4 + 3] = far * stretch * 1.001 + 1 + 1e-4 * (Math.abs(x) + Math.abs(y) + Math.abs(z));
   });
   return out;
+}
+
+/** the next slice of a long job in a task of its own (a message, not a timer: no wait) */
+const nextSlice = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+
+/** the placements of props.bin and of the dynamic entities, as the constructor reads them -> {inst, D (dynents.json or
+ *  null), dinst} */
+function placements(pj, bin, dyn) {
+  const sec = pj.sections || { instances: { offset: 0, length: bin.byteLength } };
+  const inst = checkedView(Float32Array, bin, sec.instances.offset, sec.instances.length / 4, pj.file + ' instances');
+  const D = dyn && dyn.pj && dyn.pj.instanceCount && dyn.pj.sections ? dyn.pj : null;
+  const dinst = D ? checkedView(Float32Array, dyn.bin, D.sections.instances.offset, D.sections.instances.length / 4, D.file + ' instances') : null;
+  return { inst, D, dinst };
+}
+
+/** the game's lighting per placement: the light grid at the centre of a prop's bounds, at a dynamic entity's origin (out of
+ *  the grid: neutral, counted as unlit). A generator (it yields every 64 samples: Props.lightSamples runs it in slices) ->
+ *  {samples, dsamples, unlit} */
+function* lightSampling(pj, inst, D, dinst, lightGrid) {
+  const S = pj.stride, DS = D ? D.stride : 0;
+  let unlit = 0;
+  const lightAt = (x, y, z) => {
+    const out = {};
+    if (!lightGrid.sample(x, y, z, out)) { out.cube = new Float32Array(18).fill(0.5); out.sun = 1; unlit++; }
+    return out;
+  };
+  const samples = new Array(pj.instanceCount);
+  for (let i = 0; i < pj.instanceCount; i++) {
+    const m = pj.models[inst[i * S]], o = i * S, s = inst[o + 13];
+    let x = inst[o + 1], y = inst[o + 2], z = inst[o + 3];
+    if (m.mins) {
+      const c = [0, 1, 2].map(k => (m.mins[k] + m.maxs[k]) / 2 * s);
+      x += c[0] * inst[o + 4] + c[1] * inst[o + 7] + c[2] * inst[o + 10];
+      y += c[0] * inst[o + 5] + c[1] * inst[o + 8] + c[2] * inst[o + 11];
+      z += c[0] * inst[o + 6] + c[1] * inst[o + 9] + c[2] * inst[o + 12];
+    }
+    samples[i] = lightAt(x, y, z);
+    if ((i & 63) === 63) yield;
+  }
+  const dsamples = D ? new Array(D.instanceCount) : null;
+  for (let i = 0; D && i < D.instanceCount; i++) {
+    dsamples[i] = lightAt(dinst[i * DS + 1], dinst[i * DS + 2], dinst[i * DS + 3]);
+    if ((i & 63) === 63) yield;
+  }
+  return { samples, dsamples, unlit };
 }
 
 export class Props {
@@ -179,10 +240,21 @@ export class Props {
   }
 
   /** files: Props.fetch() -> Props. probes: the map's ProbeSet (lighting.js) or null - the dynamic entities' reflection probes */
-  static build(files, texture, lightGrid, probes = null) {
-    const props = new Props(files.pj, files.bin, texture, lightGrid, files.dyn || null, probes);
+  static build(files, texture, lightGrid, probes = null, pre = null) {
+    const props = new Props(files.pj, files.bin, texture, lightGrid, files.dyn || null, probes, pre);
     props.collisionData = files.coll;
     return props;
+  }
+
+  /** the light grid samples of build's placements, computed in slices of about 8 ms (the page gets a turn between them -
+   *  a map's thousands of samples were 0.2 s of one task) -> what build takes as `pre`, or null without a light grid */
+  static async lightSamples(files, lightGrid) {
+    if (!lightGrid) return null;
+    const { inst, D, dinst } = placements(files.pj, files.bin, files.dyn || null);
+    const it = lightSampling(files.pj, inst, D, dinst, lightGrid);
+    let t0 = performance.now(), r;
+    while (!(r = it.next()).done) if (performance.now() - t0 > 8) { await nextSlice(); t0 = performance.now(); }
+    return r.value;
   }
 
   /** a prop model as a standalone model (for script entities that show it: scriptModels.js) in the
@@ -222,7 +294,7 @@ export class Props {
   /** lightGrid: the map's LightGrid (lighting.js) - props are then lit like in the game (per placement
    *  at the centre of its bounds), else by the scene lights. dyn: the dynamic entities' files {pj: dynents.json, bin} or
    *  null; probes: the map's ProbeSet or null (the reflection probe of each dynamic entity) */
-  constructor(pj, bin, texture, lightGrid, dyn = null, probes = null) {
+  constructor(pj, bin, texture, lightGrid, dyn = null, probes = null, pre = null) {
     this.pj = pj;
     this.group = new THREE.Group();
     this.group.name = 'props';
@@ -241,27 +313,6 @@ export class Props {
     this.high = new THREE.Group(); this.low = new THREE.Group(); this.mid = new THREE.Group();
     const entries = pj.materials || [];
     const probeOf = sec.probe ? checkedView(Uint8Array, bin, sec.probe.offset, sec.probe.length, pj.file + ' probe') : null;
-    // the game's lighting per placement: the light grid at the centre of its bounds
-    const lighting = lightGrid ? new Map() : null;
-    const lightAt = (x, y, z) => {
-      const out = {};
-      if (!lightGrid.sample(x, y, z, out)) { out.cube = new Float32Array(18).fill(0.5); out.sun = 1; this.unlit = (this.unlit || 0) + 1; }
-      return out;
-    };
-    const placeLight = i => {
-      if (lighting.has(i)) return lighting.get(i);
-      const m = pj.models[inst[i * S]], o = i * S, s = inst[o + 13];
-      let x = inst[o + 1], y = inst[o + 2], z = inst[o + 3];
-      if (m.mins) {
-        const c = [0, 1, 2].map(k => (m.mins[k] + m.maxs[k]) / 2 * s);
-        x += c[0] * inst[o + 4] + c[1] * inst[o + 7] + c[2] * inst[o + 10];
-        y += c[0] * inst[o + 5] + c[1] * inst[o + 8] + c[2] * inst[o + 11];
-        z += c[0] * inst[o + 6] + c[1] * inst[o + 9] + c[2] * inst[o + 12];
-      }
-      const out = lightAt(x, y, z);
-      lighting.set(i, out);
-      return out;
-    };
     // the dynamic entities: their own placements, models and materials (the props' layout)
     const D = dyn && dyn.pj && dyn.pj.instanceCount && dyn.pj.sections ? dyn.pj : null;
     const dsec = D ? D.sections : null, DS = D ? D.stride : 0;
@@ -273,9 +324,16 @@ export class Props {
     // lightingAtlas), the normal / specular / detail maps, the reflection probe of each placement. The dynamic entities'
     // blocks - the light grid at each entity's origin (R_AllocModelLighting_PrimaryLight) - are a texture of their own: the
     // props' one keeps its size, which the shader reads it by, so not one pixel of a prop changes with the entities
-    const samples = lightGrid ? Array.from({ length: pj.instanceCount }, (_, i) => placeLight(i)) : null;
+    // (the game's lighting per placement: lightSampling - computed beforehand in slices by Props.lightSamples, else here)
+    let lit = null;
+    if (lightGrid) {
+      lit = pre;
+      if (!lit) { const it = lightSampling(pj, inst, D, dinst, lightGrid); let r; while (!(r = it.next()).done) { /* to the end */ } lit = r.value; }
+      if (lit.unlit) this.unlit = lit.unlit;
+    }
+    const samples = lit ? lit.samples : null;
     const atlas = samples ? lightingAtlas(samples) : null;
-    const dsamples = lightGrid && D ? Array.from({ length: D.instanceCount }, (_, i) => lightAt(dinst[i * DS + 1], dinst[i * DS + 2], dinst[i * DS + 3])) : null;
+    const dsamples = lit && D ? lit.dsamples : null;
     const datlas = dsamples ? lightingAtlas(dsamples) : null;
     const colors = !!(pj.sections && pj.sections.color && pj.sections.color.length);
     const mats = entries.map(m => lightGrid ? gridLit(propMaterial(m, texture, true, colors), null, materialShading(m, texture), atlas) : propMaterial(m, texture, false, colors));
@@ -291,6 +349,13 @@ export class Props {
     const addModel = (model, list, lodSets, A, from, st, lit, probe, surfMat, dynamic) => {
       const { P, N, U, I, C } = A;
       const rec = { list, meshes: [], dist: lodSets.map(([lod]) => (lod.dist > 0 ? lod.dist : Infinity)), single: model.lods.length < 2, dyn: dynamic };
+      // a sphere around each placement's geometry (world: x, y, z, radius), for cull: the model's vertices of the drawn LODs
+      // (their box's centre, the farthest vertex from it), placed by the placement's matrix - the radius times the
+      // matrix' largest stretch, a little more for the rounding of the 32-bit numbers the graphics card works with
+      rec.sphere = placementSpheres(P, lodSets.map(([lod]) => lod), from, list, st);
+      // the meshes' bounding sphere for three's culling: around these spheres (three's own computeBoundingSphere walks
+      // every vertex of every LOD once more - most of the main thread's time when a map's props are built)
+      const bound = unionSphere(rec.sphere);
       for (const [lod, target, count] of lodSets) {
         const geo = new THREE.BufferGeometry();
         const v0 = lod.vertexStart, n = lod.vertexCount;
@@ -306,7 +371,7 @@ export class Props {
         mesh.name = model.name;
         list.forEach((i, k) => mesh.setMatrixAt(k, placement(from, i * st, M)));
         mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();                       // over all placements, for culling
+        mesh.boundingSphere = bound.clone();               // over all placements, for culling
         mesh.userData.model = model.name;
         if (dynamic) mesh.userData.dynEnt = true;
         // (the full order kept: the LOD pick repacks the instances - matrices and lighting - per frame it changes)
@@ -316,10 +381,6 @@ export class Props {
         target.add(mesh);
         if (count) count.tris += list.length * lod.indexCount / 3;
       }
-      // a sphere around each placement's geometry (world: x, y, z, radius), for cull: the model's vertices of the drawn LODs
-      // (their box's centre, the farthest vertex from it), placed by the placement's matrix - the radius times the
-      // matrix' largest stretch, a little more for the rounding of the 32-bit numbers the graphics card works with
-      rec.sphere = placementSpheres(P, lodSets.map(([lod]) => lod), from, list, st);
       rec.sets = rec.meshes.map(() => []);                  // per mesh: the placements of the LOD pick (pack)
       rec.drawn = rec.meshes.map(() => null);               // per mesh: the placements in the mesh's buffers now
       // the point the LOD distance is measured to (world): the placement's origin, as the game measures it for a static

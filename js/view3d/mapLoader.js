@@ -10,6 +10,15 @@ import { Props } from './props.js';
 import { LightGrid, ProbeSet, materialShading, gameWorld, setLights } from './lighting.js';
 import { matInfo } from './matinfo.js';
 
+/** the rest of a long job in a task of its own (a message, not a timer: no wait): the browser draws and reacts in between -
+ *  the 3D view's start ran as one task of 0.9 s (its WebGL context, the world, the props' lighting, the sound). Only where
+ *  the browser compiles shaders in parallel (Chrome: the longest frame gap of a load 0.8 -> 0.6 s); without (Firefox, which
+ *  compiles them while it draws) the split start left a longer gap (0.73 -> 0.93 s, measured): there it stays one piece */
+let splitting = true;
+export function setTaskSplitting(on) { splitting = !!on; }
+export const taskSplitting = () => splitting;
+export const nextTask = () => (splitting ? new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }) : Promise.resolve());
+
 const C4 = window.C4;
 const BASE = 'maps3d/';
 const LIGHTMAP_SCALE = 2.0;          // the composite lightmap (scene lighting, blended decals): x 2
@@ -210,6 +219,7 @@ async function fetchEntities(dir) {
  *  (main.js, loadSteps.js) - 'world' (its geometry: world.bin's progress comes through onProgress), 'light' (the light grid
  *  and the reflection probes), 'props' (the map models built) */
 export async function loadWorld(mapName, { onProgress, gameLighting = true, files = null, step = () => {} } = {}) {
+  await nextTask();                                         // (after the view's WebGL context: a task of its own)
   const t0 = performance.now();
   let F = files && files.name === mapName && files.gameLighting === gameLighting ? files : null;
   if (F) { try { await F.info; } catch (err) { F = null; } }
@@ -312,7 +322,10 @@ export async function loadWorld(mapName, { onProgress, gameLighting = true, file
     const pf = await F.propFiles;
     const tp = performance.now();
     // (with the map's dynamic entities, lit at their origins with the reflection probe the game picks there: props.js)
-    out.props = pf ? Props.build(pf, f => texture(f, true), out.lightGrid, out.probes) : null;
+    // (the props' light grid samples first, in slices of ~8 ms - then the props in a task of their own)
+    const pre = pf && splitting ? await Props.lightSamples(pf, out.lightGrid) : null;
+    if (pf) await nextTask();
+    out.props = pf ? Props.build(pf, f => texture(f, true), out.lightGrid, out.probes, pre) : null;
     if (out.props) group.add(out.props.group);
     out.propsMs = performance.now() - tp;
     step('props', 'end', out.props ? '' : 'none');

@@ -1,6 +1,6 @@
-/* CoD4 Demo Viewer - "Minimal / clean" (the second of the design proposals made for it; the same
- * design system and structure as cod2-demo): little chrome, the view full-bleed, the options in an
- * icon rail with popovers, teams and kill feed in a glass drawer, playback in a floating bar. Every
+/* CoD4 Demo Viewer - docked, edge to edge (design 2 of the redesign proposals in design/; the design system of
+ * cod2-demo): the options in a sidebar with an icon rail, the view in the middle, the kill feed in a column on the right,
+ * the player bar and a status line below; in fullscreen the view alone, the bar and the feed over it. Every
  * design token is defined here, in :root; the canvases (timeline, 2D map) read the team and timeline
  * colours from the same variables. One stylesheet: tokens, base controls, then one section per
  * component, then the breakpoints. */
@@ -83,9 +83,11 @@
   /* ---- layout ---- */
   --top-h: 48px;
   --drawer-w: 334px;
-  --bar-h: 74px;
+  --bar-h: 92px;                       /* the player bar: the timeline, the controls under it */
   --pop-w: 268px;
-  --rail-w: 48px;
+  --rail-w: 44px;
+  --side-w: 300px;
+  --status-h: 22px;
 
   /* ---- stacking (z-index), bottom to top ---- */
   --z-view-ui: 3;                      /* labels and the kill feed in the 3D view */
@@ -204,8 +206,10 @@ input[type=checkbox]:not(.tog), input[type=radio] { accent-color: var(--accent);
   border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: var(--z-top); }
 .top-l, .top-r { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .top-l { grid-column: 1; }
-.view-toggle { grid-column: 2; }
+.topbar .score { grid-column: 2; }
 .top-r { grid-column: 3; justify-content: flex-end; gap: 4px; }
+.top-r .view-toggle { margin-right: 8px; }
+.top-r .ib.on { color: var(--text); }
 .top-r .tb { margin-left: 6px; }
 .brand-mark { width: 22px; height: 22px; display: block; flex: none; overflow: visible; }   /* the star logo (index.html), as favicon.ico */
 .brand { font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -254,14 +258,13 @@ body.loaded.dragging .dropzone { display: flex; position: fixed; inset: calc(var
 .progress .boot-steps { margin-top: 12px; font-size: var(--fs-xs); }
 /* a demo's load steps (loadSteps.js): in the progress area until the viewer is up, then over the view where the map hint
    sits - shown only after 150 ms (.show: a fast start never flashes it), faded out when done */
-.load-panel { position: absolute; left: calc(var(--gutter) + var(--rail-w) + 4px); bottom: calc(var(--bar-h) + 2 * var(--gutter)); z-index: var(--z-hint);
-  width: min(400px, calc(100% - var(--drawer-space) - var(--rail-w) - 40px)); padding: 10px 12px; border-radius: var(--r-s); font-size: var(--fs-xs);
+.load-panel { position: absolute; left: var(--gutter); bottom: var(--ov-b); z-index: var(--z-hint);
+  width: min(400px, calc(100% - 2 * var(--gutter))); padding: 10px 12px; border-radius: var(--r-s); font-size: var(--fs-xs);
   visibility: hidden; pointer-events: none; }
 .load-panel.show { visibility: visible; animation: boot-in .2s ease both; }
 .load-panel .boot-head { font-size: var(--fs-s); }
 .load-panel .progress-bar { margin-bottom: 8px; }
 .load-panel.out { animation: boot-out .3s ease both; }
-.stage.fs .load-panel { display: none; }
 .boot-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; color: var(--text); font-size: var(--fs-s); }
 .boot-now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boot-total, .boot-steps time { font-family: var(--mono); font-variant-numeric: tabular-nums; }
@@ -288,13 +291,29 @@ body.loaded.dragging .dropzone { display: flex; position: fixed; inset: calc(var
 .banner-error { margin: 16px auto; width: min(760px, calc(100% - 32px)); background: rgba(255, 107, 107, .1); border-color: rgba(255, 107, 107, .45); color: #ffd0d0; }
 .banner-warn { background: var(--warn-soft); border-color: var(--warn-line); color: #f6e2ae; }
 
-/* ---- the stage: the view full-bleed, the panels over it ---- */
-body.loaded { overflow: hidden; }
-body.loaded main { height: calc(100vh - var(--top-h)); }
-#viewer, .stage { height: 100%; }
-.stage { position: relative; overflow: hidden; background: var(--stage); --drawer-space: calc(var(--drawer-w) + 2 * var(--gutter)); }
-.stage.drawer-off { --drawer-space: calc(36px + 2 * var(--gutter)); }
+/* ---- the viewer: rail | sidebar | stage | kill feed, the player bar and the status line below (main.js) ---- */
+/* (the page a column: the viewer takes what the top bar leaves - its height changes on a narrow window) */
+body.loaded { overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+body.loaded .topbar { flex: none; }
+body.loaded main { flex: 1; min-height: 0; }
+.viewer { position: relative; height: 100%; display: grid; background: var(--bg);
+  grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr) var(--drawer-w); grid-template-rows: minmax(0, 1fr) auto var(--status-h);
+  grid-template-areas: "rail side stage feed" "bar bar bar bar" "status status status status"; }
+.viewer.sb-off { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr) var(--drawer-w); }
+.viewer.kf-off { grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr) 0; }
+.viewer.sb-off.kf-off { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr) 0; }
+/* (each docked panel is laid out on its own: the changes of every frame - the team rows, the kill feed, the clock - do not lay
+   out the rest of the page. The player bar keeps its overflow: its time tip and the round tips stand above it) */
+.rail, .side, .drawer, .status { contain: strict; }
+.bar { contain: layout style; }
+/* the stage: the view and what lies over it - the hints keep --gutter from its edges (--ov-b: above the player bar in fullscreen) */
+.stage { grid-area: stage; position: relative; overflow: hidden; min-height: 0; background: var(--stage); --drawer-space: var(--gutter); --ov-b: calc(2 * var(--gutter)); }
 .view-stage { position: absolute; inset: 0; }
+/* (Firefox: the view on a layer of its own. The 3D canvas changes every frame, and without its own layer Firefox builds the
+   display list of the whole page with it - with the docked sidebar and kill feed shown that cost it about a tenth of its frame
+   rate; with the layer it draws 6-11 % more frames than the floating layout did. Chrome loses about 2 % with it: not there.
+   Measured 2026-12-04 in paired runs; the HUD glow and the labels stay in the view's own stacking context) */
+@supports (-moz-appearance: none) { .view-stage { will-change: transform; } }
 .view-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .view-stage canvas.hud-canvas { pointer-events: none; z-index: 1; }   /* the game's HUD over the 3D view (hud.js) */
 /* the HUD texts' glow (hudtext.js): added onto the finished picture, as the game's glow material (blend SRCALPHA / ONE) -
@@ -307,8 +326,9 @@ body.loaded main { height: calc(100vh - var(--top-h)); }
 .view-error { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: var(--z-error); max-width: min(640px, 70%); }
 
 /* score pill (overview.js) */
-.score { position: absolute; top: var(--gutter); left: 50%; transform: translateX(-50%); z-index: var(--z-score); display: flex; align-items: center; gap: 14px;
-  padding: 7px 16px; border-radius: 999px; white-space: nowrap; max-width: calc(100% - 2 * var(--drawer-space)); }
+.score { display: flex; align-items: center; gap: 14px; padding: 5px 14px; border-radius: 999px; white-space: nowrap; min-width: 0; max-width: 100%;
+  background: var(--raise); border: 1px solid var(--line); }
+.score:empty, body:not(.loaded) .score { display: none; }
 .score-team { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 .score-team.a { color: var(--team-a); }
 .score-team.b { color: var(--team-b); }
@@ -325,14 +345,28 @@ body.loaded main { height: calc(100vh - var(--top-h)); }
 @keyframes bomb-blink { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .score .bomb-timer .bomb-dot { animation: none; } }
 
-/* icon rail + popovers (main.js) */
-.rail { position: absolute; left: var(--gutter); top: var(--gutter); z-index: var(--z-rail); display: flex; flex-direction: column; gap: 2px; padding: 5px; }
-.rail .ib { width: 36px; height: 36px; }
-.rail .ib.on, .rail .heat-btn.open { background: rgba(255, 255, 255, .1); color: var(--text); }
-.rail .heat-btn.active { color: var(--accent); }
-.rail hr { border: 0; height: 1px; background: var(--line); margin: 4px 6px; }
-.pop { position: absolute; left: calc(var(--gutter) + var(--rail-w) + 4px); top: var(--gutter); z-index: var(--z-pop); width: var(--pop-w);
-  max-height: calc(100% - var(--bar-h) - 3 * var(--gutter)); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+/* the icon rail (main.js): a button per sidebar section, the sidebar's toggle at its foot */
+.rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; min-height: 0; background: var(--bg);
+  border-right: 1px solid var(--line); z-index: var(--z-rail); }
+.rail .ib { width: 34px; height: 34px; }
+/* (a rail button whose section is open in the shown sidebar: main.js syncRail) */
+.rail .ib[aria-expanded="true"] { background: var(--raise); color: var(--text); }
+.rail hr { border: 0; height: 1px; width: 22px; background: var(--line-2); margin: 4px 0; }
+.rail .grow { flex: 1; }
+/* the sidebar: the Players section and the view's options, each a section that folds */
+.side { grid-area: side; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: #0f0f11; border-right: 1px solid var(--line);
+  scrollbar-width: thin; scrollbar-color: var(--raise-2) transparent; }
+.side .sec { padding: 10px 12px 12px 14px; }
+.side #side-panels > .sec { border-top: 1px solid var(--line); }
+.side .sec-h small { color: var(--dim); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: var(--fs-xs); margin-left: 6px; }
+.side .sec-body { overflow: visible; margin-right: 0; padding-right: 0; }
+.side .teams-sec { max-height: none; }
+.side .dhead { padding: 0 0 8px; border-bottom: 0; }
+/* (the player rows in the sidebar: a narrower weapon column and tighter gaps - the names get the room) */
+.side .rp-row { grid-template-columns: 16px minmax(0, 1fr) 46px 20px 20px 16px; gap: 4px; }
+.side .rp-cols span { white-space: nowrap; }
+.side .heat-panel { display: flex; flex-direction: column; }
+.side .hp-head { display: none; }
 .pop h4, .grp h4 { margin: 0; font-size: var(--fs-cap); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .pop h4 span { color: var(--dim); font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -340,7 +374,6 @@ body.loaded main { height: calc(100vh - var(--top-h)); }
 .grp { display: flex; flex-direction: column; gap: 9px; }
 .pop-body > .grp + .grp, .pop > .grp { border-top: 1px solid var(--line); padding-top: 12px; }
 /* info popover: the match facts, map details, shortcuts */
-.pop-info { width: 320px; }
 .ov-info { display: flex; flex-direction: column; gap: 10px; }
 .ov-final { display: flex; flex-direction: column; gap: 6px; }
 .ov-final-head { display: flex; align-items: center; justify-content: space-between; }
@@ -372,24 +405,24 @@ kbd { font: 500 var(--fs-xs) var(--mono); padding: 1px 6px; border-radius: 5px; 
 .toast .x-btn { color: inherit; }
 
 /* hints over a view: loading / warnings (infoHint.js), the controls hint (fades) */
-.map-hint { position: absolute; left: calc(var(--gutter) + var(--rail-w) + 4px); bottom: calc(var(--bar-h) + 2 * var(--gutter)); z-index: var(--z-hint);
-  max-width: min(560px, calc(100% - var(--drawer-space) - var(--rail-w) - 40px)); padding: 7px 11px; border-radius: var(--r-s); font-size: var(--fs-s);
+.map-hint { position: absolute; left: var(--gutter); bottom: var(--ov-b); z-index: var(--z-hint);
+  max-width: min(560px, calc(100% - 2 * var(--gutter) - 52px)); padding: 7px 11px; border-radius: var(--r-s); font-size: var(--fs-s);
   background: var(--glass-2); border: 1px solid var(--line); color: var(--text); pointer-events: none; backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
 .map-hint.warn { color: var(--warn); border-color: var(--warn-line); }
 /* a demo opened by a link: the browser holds the sound back until a click (view3d.js) */
-.sound-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bar-h) + 2 * var(--gutter) + 38px); z-index: 7;
+.sound-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--ov-b) + 38px); z-index: 7;
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font: inherit; font-size: var(--fs-s);
   background: var(--glass-2); border: 1px solid var(--line); color: var(--text); cursor: pointer; backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
 .sound-hint:hover { border-color: var(--muted); }
 .sound-hint[hidden] { display: none; }
-.stage.fs .sound-hint { bottom: calc(var(--bar-h) + 2 * var(--gutter)); }
-.cam-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bar-h) + 2 * var(--gutter)); z-index: var(--z-hint); white-space: nowrap;
+.viewer.fs .sound-hint { bottom: var(--ov-b); }
+.cam-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: var(--ov-b); z-index: var(--z-hint); white-space: nowrap;
   padding: 6px 12px; border-radius: 999px; font-size: var(--fs-s); background: var(--glass-2); border: 1px solid var(--line); color: var(--muted);
   pointer-events: none; transition: opacity .6s; max-width: calc(100% - 2 * var(--drawer-space)); overflow: hidden; text-overflow: ellipsis; }
 .cam-hint.faded { opacity: 0; }
 
-/* 2D map tools (view2d.js), bottom right next to the drawer */
-.map-tools { position: absolute; right: var(--drawer-space); bottom: calc(var(--bar-h) + 2 * var(--gutter)); z-index: var(--z-tools); display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+/* 2D map tools (view2d.js), bottom right */
+.map-tools { position: absolute; right: var(--drawer-space); bottom: var(--ov-b); z-index: var(--z-tools); display: flex; flex-direction: column; gap: 2px; padding: 4px; }
 /* heatmap popover (heatPanel.js) and its legend on the map */
 .heat-panel { gap: 10px; font-size: var(--fs-s); }
 .hp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px -2px 0; }
@@ -427,33 +460,40 @@ kbd { font: 500 var(--fs-xs) var(--mono); padding: 1px 6px; border-radius: 5px; 
 .hp-chip-cat { font-weight: 600; }
 .hp-chip-lh { color: var(--muted); }
 
-/* ---- drawer: teams and kill feed (replay.js) ---- */
-.drawer { position: absolute; top: var(--gutter); right: var(--gutter); bottom: calc(var(--bar-h) + 2 * var(--gutter)); z-index: var(--z-drawer); width: var(--drawer-w);
-  display: flex; flex-direction: column; overflow: hidden; container: drawer / inline-size; }
-.drawer-open { position: absolute; top: var(--gutter); right: var(--gutter); z-index: var(--z-drawer); width: 36px; height: 36px; }
-/* fullscreen (main.js): the toggle left of the panel, unobtrusive until hovered; in fullscreen only the view, its HUD
-   and this button - the player bar slides in at the bottom of the screen (.fs-ui), over the view; the cursor and this
-   button go when the mouse rests (.fs-idle) */
+/* ---- the kill feed column (replay.js); the fullscreen toggle and the FPS counter at the view's top right ---- */
+.drawer { grid-area: feed; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: #0f0f11; border-left: 1px solid var(--line);
+  container: drawer / inline-size; }
+.drawer .feed-head { padding: 6px 6px 6px 16px; }
+.feed-title { color: var(--muted); font-size: var(--fs-cap); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.drawer .feed-sec { flex: 1 1 0; padding: 6px 10px 10px 12px; }
 .fs-btn { position: absolute; top: var(--gutter); right: var(--drawer-space); z-index: var(--z-bar); width: 36px; height: 36px; opacity: .55; transition: opacity .15s; }
 .fs-btn:hover, .fs-btn:focus-visible { opacity: 1; }
-.stage.fs { height: 100vh; width: 100vw; display: block; overflow: hidden; background: var(--stage); }
-.stage.fs::before { display: none; }
-.stage.fs .view-stage { inset: 0; height: auto; }
-.stage.fs .fs-btn { right: var(--gutter); }
-.stage.fs .score, .stage.fs .rail, .stage.fs .drawer, .stage.fs .drawer-open, .stage.fs .toasts, .stage.fs .details, .stage.fs .pop,
-.stage.fs .map-tools, .stage.fs .map-hint, .stage.fs .cam-hint, .stage.fs .heat-chip, .stage.fs .player-notice, .stage.fs .view-error { display: none !important; }
-.stage.fs .bar { position: absolute; left: var(--gutter); right: var(--gutter); bottom: var(--gutter); margin: 0; opacity: 0; visibility: hidden; pointer-events: none;
+/* fullscreen (main.js): the viewer is the fullscreen element - the view fills the screen; the player bar slides in at the
+   bottom (.fs-ui), the kill feed stays over the view's right side while the mouse moves; both nearly opaque, without a
+   backdrop filter (no blur over the moving 3D picture); the cursor, the feed and the exit button go when the mouse rests
+   (.fs-idle) */
+.viewer.fs { display: block; width: 100vw; height: 100vh; overflow: hidden; background: var(--stage); }
+.viewer.fs .rail, .viewer.fs .side, .viewer.fs .status, .viewer.fs .details { display: none !important; }
+.viewer.fs .stage { position: absolute; inset: 0; --ov-b: calc(var(--bar-real, var(--bar-h)) + 2 * var(--gutter)); }
+.viewer.fs .toasts, .viewer.fs .map-tools, .viewer.fs .map-hint, .viewer.fs .cam-hint, .viewer.fs .heat-chip, .viewer.fs .player-notice,
+.viewer.fs .view-error, .viewer.fs .load-panel { display: none !important; }
+.viewer.fs .bar { position: absolute; left: var(--gutter); right: var(--gutter); bottom: var(--gutter); z-index: var(--z-bar); margin: 0;
+  background: rgba(16, 16, 18, .95); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; pointer-events: none;
   transform: translateY(calc(100% + var(--gutter))); transition: transform .22s ease, opacity .22s ease, visibility 0s linear .22s; }
-.stage.fs.fs-ui .bar { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: transform .22s ease, opacity .22s ease, visibility 0s; }
-.stage.fs.fs-idle, .stage.fs.fs-idle * { cursor: none !important; }
-.stage.fs.fs-idle .fs-btn { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .fs-btn, .stage.fs .bar { transition: none; } }
-/* the FPS counter (fps.js; Layers popover, Viewer): under the fullscreen toggle - a page element, never in a video export */
+.viewer.fs.fs-ui .bar { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: transform .22s ease, opacity .22s ease, visibility 0s; }
+.viewer.fs .drawer { position: absolute; top: calc(var(--gutter) + 46px); right: var(--gutter); bottom: calc(var(--bar-real, var(--bar-h)) + 2 * var(--gutter));
+  width: min(var(--drawer-w), calc(100% - 2 * var(--gutter)));
+  z-index: var(--z-drawer); background: rgba(16, 16, 18, .95); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow); transition: opacity .3s; }
+.viewer.fs.fs-idle .drawer { opacity: 0; pointer-events: none; }
+.viewer.fs.fs-idle, .viewer.fs.fs-idle * { cursor: none !important; }
+.viewer.fs.fs-idle .fs-btn { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .fs-btn, .viewer.fs .bar, .viewer.fs .drawer { transition: none; } }
+/* the FPS counter (fps.js; Layers section, Viewer): under the fullscreen toggle - a page element, never in a video export */
 .fps { position: absolute; top: calc(var(--gutter) + 42px); right: var(--drawer-space); z-index: var(--z-bar); padding: 2px 8px; border-radius: 999px;
   font: 500 var(--fs-xs)/16px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); background: var(--glass-2);
   border: 1px solid var(--line); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); pointer-events: none; }
 .fps[hidden] { display: none; }
-.stage.fs .fps { right: var(--gutter); }
 .dhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
 .rp-head-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden; }
 .rp-title { font-weight: 600; flex: none; }
@@ -539,24 +579,100 @@ kbd { font: 500 var(--fs-xs) var(--mono); padding: 1px 6px; border-radius: 5px; 
 .feed-sep.current::after { background: var(--accent-line); }
 .feed-sep.half { color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
 .map-ev.future:hover { opacity: .8; }
+/* the kill feed as a table (replay.js feedRow): time, attacker, weapon (with the headshot icon), victim - the round is the
+   separator above; a bomb event over the last three columns. The filters above it (buildFeedFilters) */
+.feed-count { color: var(--dim); font: 500 var(--fs-xs) var(--mono); margin-left: 8px; letter-spacing: 0; }
+.feed-filters { flex: none; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); }
+.ff-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto auto; gap: 4px; align-items: center; padding-bottom: 6px; }
+.ff-row select { height: 28px; min-width: 0; font-size: var(--fs-xs); }
+.ff-hs { height: 28px; font: 600 var(--fs-xs) var(--mono); }
+.ff-hs.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.ff-reset.off { visibility: hidden; }
+.kf-cols, .map-ev.kf-row, .map-ev.kf-bomb { grid-template-columns: 38px minmax(0, 1fr) 54px minmax(0, 1fr); column-gap: 6px; }
+.kf-cols { display: grid; align-items: center; height: 20px; padding: 0 6px; font: 600 9.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.kf-cols .c { text-align: center; }
+.map-ev.kf-row, .map-ev.kf-bomb { gap: 0 6px; padding: 3px 6px; }
+.map-ev.kf-row > .time, .map-ev.kf-bomb > .time { grid-column: 1; }
+.map-ev.kf-row > .kf-att { grid-column: 2; }
+.map-ev.kf-row > .kf-w { grid-column: 3; display: flex; justify-content: center; align-items: center; gap: 2px; }
+.map-ev.kf-row > .kf-vic { grid-column: 4; display: flex; align-items: center; gap: 4px; }
+.kf-att, .kf-vic { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kf-vic > .player { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.map-ev.kf-bomb > .kf-what { grid-column: 2 / -1; color: var(--warn); overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- player bar (replay.js) ---- */
-.bar { position: absolute; left: var(--gutter); right: var(--gutter); bottom: var(--gutter); z-index: var(--z-bar); height: var(--bar-h);
-  display: grid; grid-template-columns: auto auto minmax(120px, 1fr) auto; align-items: center; gap: 18px; padding: 0 16px 0 12px; }
+.bar { grid-area: bar; position: relative; z-index: var(--z-bar); height: var(--bar-h); background: var(--bg); border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; justify-content: center; padding: 6px 14px 4px 10px; }
+/* the timeline over the whole width (its round labels under it), the controls in a row below */
+.bar .timeline { flex: none; margin: 0 4px 10px; }
+.ctl { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ctl .grow { flex: 1; min-width: 0; }
+.rinfo { font: 500 var(--fs-s) var(--mono); color: var(--muted); white-space: nowrap; }
+/* (the clock and the round text keep one width whatever they show - "R8 · 00:09" / "R10 · -00:05", "Round 9 / 16 · 1st half" /
+   "Round 10 / 16 · 2nd half": what follows them never moves; a longer text ends in "…"). The round text gives its place
+   to the round buttons where they all fit (replay.js fitRoundBtns) */
+.bar .rinfo { display: inline-block; width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.bar .rinfo.off { display: none; }
+.bar .clock-now { display: inline-block; min-width: 5ch; text-align: right; }
+.bar .clock-sub { display: inline-block; width: 14ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-family: var(--mono); }
+/* the X-ray and HUD toggles: their state as text, lit when on */
+.view-togs { display: flex; gap: 4px; }
+.pill.tog { height: 28px; padding: 0 8px; font-size: var(--fs-s); }
+.pill.tog .tog-l { text-align: left; }
+.xray-btn .tog-l { min-width: 84px; }
+.hud-btn .tog-l { min-width: 50px; }
+.chat-btn .tog-l { min-width: 60px; }
+.dmg-btn .tog-l { min-width: 80px; }
+.pill.tog kbd { padding: 0 4px; font-size: 10px; }
+.pill.tog.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.pill.tog:disabled { opacity: .45; cursor: default; }
+.pill.tog:disabled:hover { border-color: var(--line); }
+/* the rounds as buttons (replay.js buildRoundBtns): played ones underlined in the winner's colour, the current one lit */
+.round-btns { display: flex; align-items: center; gap: 1px; min-width: 0; overflow: hidden; }
+.rb { width: 16px; height: 20px; padding: 0; border-radius: 4px; border: 1px solid var(--line); background: var(--raise); color: var(--dim);
+  font: 500 10px/18px var(--mono); flex: none; transition: color var(--ease), background-color var(--ease); }
+.rb:hover { color: var(--text); }
+.rb.done { color: var(--muted); box-shadow: inset 0 -2px 0 var(--wc, var(--muted)); }
+.rb.cur { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.rb-gap { width: 6px; flex: none; }
+.round-btns.nofit { display: none; }
+/* the speed (segmented) and the sound */
+/* the speed: a button with the speed now and a menu of all, above it (replay.js speedMenu) */
+.speed-seg { position: relative; }
+.pill.speed-btn { height: 28px; min-width: 66px; padding: 0 6px 0 10px; gap: 4px; justify-content: space-between; font: 500 var(--fs-s) var(--mono); }
+.pill.speed-btn .i { color: var(--dim); transition: transform var(--ease); }
+.pill.speed-btn[aria-expanded="true"] .i { transform: rotate(180deg); }
+.pill.speed-btn.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.speed-menu { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: var(--z-pop); display: flex; flex-direction: column;
+  min-width: 76px; padding: 4px; background: var(--solid); border: 1px solid var(--line-2); border-radius: var(--r-s); box-shadow: var(--shadow); }
+.speed-menu[hidden] { display: none; }
+.speed-menu button { padding: 5px 12px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 500 var(--fs-s) var(--mono); text-align: right; cursor: pointer; }
+.speed-menu button:hover, .speed-menu button:focus-visible { background: var(--raise-2); color: var(--text); outline: none; }
+.speed-menu button.active { color: var(--accent); }
+.snd { display: flex; align-items: center; gap: 6px; }
+.snd input[type=range] { width: 88px; }
+.snd-val { width: 46px; font: 500 var(--fs-xs) var(--mono); color: var(--muted); white-space: nowrap; }
+.snd .ib.muted { color: var(--dim); }
+.snd .ib:disabled, .snd input:disabled { opacity: .4; cursor: default; }
+.snd .ib:disabled:hover { background: transparent; color: var(--muted); }
+/* the status line (main.js fillStatus) */
+.status { grid-area: status; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--bg); border-top: 1px solid var(--line);
+  font: 500 var(--fs-xs) var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.status b { color: var(--muted); font-weight: 500; }
+.status .ok { color: #5fd17c; }
+.status .grow { flex: 1; }
 .play { display: flex; align-items: center; gap: 4px; }
-.play .ib { width: 34px; height: 34px; border-radius: 50%; }
-.play .big { width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0; background: var(--text); color: var(--on-light); display: grid; place-items: center;
+.play .ib { width: 30px; height: 30px; border-radius: 50%; }
+.play .big { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; background: var(--text); color: var(--on-light); display: grid; place-items: center;
   transition: transform var(--ease), background-color var(--ease); }
 .play .big:hover { background: #fff; transform: scale(1.04); }
 .play .big .i { width: 16px; height: 16px; fill: currentColor; stroke: none; }
 .play .big .i path[d^='M6 4'] { transform: translateX(1px); }
-.clock { font: 500 15px var(--mono); white-space: nowrap; min-width: 118px; }
-.clock small { color: var(--muted); font-size: var(--fs); }
-.clock-sub { font: 400 var(--fs-xs) var(--sans); color: var(--muted); margin-top: 2px; }
+.clock { font: 500 14px var(--mono); white-space: nowrap; }
+.clock small { color: var(--muted); font-size: var(--fs-s); }
+.clock-sub { font: 400 var(--fs-xs) var(--sans); color: var(--muted); margin-left: 10px; }
 .timeline { position: relative; height: 40px; min-width: 0; cursor: pointer; }
 .timeline canvas { width: 100%; height: 100%; display: block; }
-.tl-tip { position: absolute; top: -15px; transform: translateX(-50%); font: 500 var(--fs-xs)/1.3 var(--mono); background: #fff; color: var(--on-light);
-  border-radius: 5px; padding: 1px 6px; pointer-events: none; white-space: nowrap; }
 /* the round labels (playback.js layoutMarks): a lane under the bar, below the kill ticks (they end at 33 px) */
 .tl-marks { position: absolute; left: 0; right: 0; top: 36px; height: 11px; font: 500 10px/11px var(--mono); }
 .tl-mark { position: absolute; top: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--muted); white-space: nowrap; cursor: pointer; transition: color var(--ease); }
@@ -819,13 +935,28 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
   text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 0 3px #000; padding-bottom: 4px; }
 .p3-label.stale { color: var(--spec); }
 .p3-label.focus { color: var(--accent); font-weight: 700; }
+/* the Damage button's hits (actors.js projectHitDamage, hitMarks.js): a body hit white, a head hit yellow, the lethal one red -
+   the Hits tab's colours */
 .p3-dmg { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none;
-  font: 700 13px var(--sans); color: #ffe38a; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+  font: 700 13px var(--sans); color: #f2f2f4; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.p3-dmg.head { color: var(--hit-yellow); }
+.p3-dmg.kill { color: var(--hit-red); }
 .p3-hit { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; }
 .p3-hit::before, .p3-hit::after { content: ''; position: absolute; background: #ffe38a;
   box-shadow: 0 0 2px #000, 0 0 1px #000; }
 .p3-hit::before { left: 0; right: 0; top: 6px; height: 2px; }
 .p3-hit::after { top: 0; bottom: 0; left: 6px; width: 2px; }
+/* the in-game chat over the view (chatOverlay.js, the player bar's Chat): left, above the game's kill feed, the newest line
+   lowest; in 2D, 3D and fullscreen */
+.chat-ov { position: absolute; left: 14px; bottom: 30%; z-index: var(--z-view-ui); max-width: min(46%, 560px); display: flex; flex-direction: column;
+  align-items: flex-start; gap: 2px; pointer-events: none; }
+.chat-ov[hidden] { display: none; }
+.chat-line { padding: 2px 8px; border-radius: 4px; background: rgba(10, 10, 12, .62); font: 500 13px/1.35 var(--sans); color: #e9e9ec;
+  text-shadow: 0 1px 1px #000; overflow-wrap: anywhere; }
+.chat-line.team { box-shadow: inset 2px 0 0 rgba(255, 255, 255, .35); }
+.chat-tag { color: var(--muted); font-weight: 600; }
+.chat-name { font-weight: 700; }
+.chat-note { color: var(--muted); font-style: italic; }
 /* X-Ray "Player + name": the name of a player out of sight on a badge in the team colour */
 .p3-label.xray-hidden { color: #fff; padding: 1px 6px; margin-top: -4px; border-radius: 5px; background: color-mix(in srgb, var(--tc, var(--text)) 62%, rgba(11, 11, 12, .5));
   text-shadow: 0 0 2px #000; }
@@ -862,61 +993,52 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
 
 /* ---- smaller screens ---- */
 @media (max-width: 1500px) {
-  :root { --drawer-w: 290px; --pop-w: 240px; --bar-h: 66px; }
-  .crumb, .score .meta .opt, .range-pill small { display: none; }
-  .bar { gap: 12px; }
-  .pop-info { width: 300px; }
+  :root { --drawer-w: 300px; --side-w: 276px; --pop-w: 240px; }
+  .crumb, .score .meta .opt { display: none; }
+  .ctl { gap: 10px; }
 }
 @media (max-height: 820px) {
-  :root { --bar-h: 62px; }
-  .teams-sec { max-height: 62%; }
   .rp-row { padding-top: 2px; padding-bottom: 2px; }
 }
-/* narrow windows (tablets, phones, a half-width window): the view on top, the player bar under it, the
-   drawer below; the page scrolls instead of the panels */
+/* narrow windows (tablets, a half-width window): the view keeps the width - the sidebar and the kill feed open over it, the
+   player bar wraps (the page does not scroll) */
+/* the compact player bar (1100 - 1679 px: the bar is one row there, which at full size needs ≈ 1350 px + the round text): Export as its
+   icon, no "Range" label, no volume value, a shorter slider, no key badges on X-ray / HUD (their tooltips name the keys),
+   tighter speed buttons and gaps */
+@media (min-width: 1100px) and (max-width: 1679px) {
+  .ctl { gap: 8px; }
+  .bar-r .pill.acc .lbl, .snd-val, .pill.tog kbd { display: none; }
+  .bar-r .pill.acc { padding: 0 9px; }
+  .snd input[type=range] { width: 64px; }
+  .xray-btn .tog-l, .hud-btn .tog-l, .chat-btn .tog-l, .dmg-btn .tog-l { min-width: 0; }
+  .pill.speed-btn { min-width: 58px; padding: 0 4px 0 8px; }
+  .bar .rinfo { width: 9ch; }
+}
 @media (max-width: 1099px) {
-  /* the view's height: the player bar (about 165 px wide, more when it wraps) still fits under it in
-     the window, e.g. at 1024 x 700 */
-  :root { --gutter: 10px; --drawer-space: var(--gutter); --stack-view-h: max(300px, min(68vh, 92vw, calc(100vh - 270px))); }
-  .stage, .stage.drawer-off { --drawer-space: var(--gutter); }
-  /* (the fullscreen toggle at the view's top right corner: the score pill keeps clear of it) */
-  .score { max-width: calc(100% - 2 * (var(--gutter) + 44px)); }
+  :root { --gutter: 10px; }
   .topbar { grid-template-columns: minmax(0, 1fr) auto; height: auto; min-height: var(--top-h); padding: 6px 10px; gap: 6px 8px; }
   .top-l { grid-column: 1; }
   .top-r { grid-column: 2; }
-  .view-toggle { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
-  body.loaded { overflow: auto; }
-  body.loaded main { height: auto; }
-  #viewer { height: auto; }
-  .stage { height: auto; overflow: visible; display: flex; flex-direction: column; background: var(--bg); }
-  /* the view area */
-  .stage::before { content: ''; display: block; height: var(--stack-view-h); order: 0; }
-  .view-stage { inset: 0 0 auto 0; height: var(--stack-view-h); }
-  .map-hint, .cam-hint, .map-tools { bottom: var(--gutter); }
-  .cam-hint { left: var(--gutter); transform: none; max-width: calc(100% - 2 * var(--gutter) - 52px); }
-  .map-tools { right: var(--gutter); }
-  .heat-chip { top: 60px; right: var(--gutter); }
-  .fps { right: var(--gutter); }
-  .stage.fps-on .heat-chip { top: 88px; }
-  .bar, .drawer { position: static; order: 1; margin: var(--gutter) var(--gutter) 0; width: auto; }
-  .bar { height: auto; grid-template-columns: auto minmax(0, 1fr); padding: 10px 12px; gap: 8px 14px; }
-  .bar .timeline { grid-column: 1 / -1; grid-row: 2; margin-top: 10px; margin-bottom: 8px; }
-  .bar-r { grid-column: 1 / -1; flex-wrap: wrap; }
-  .drawer { order: 2; margin-bottom: 16px; max-height: none; overflow: visible; }
-  .teams-sec { max-height: none; }
-  .feed-sec .sec-body { max-height: 50vh; }
-  .drawer-open, .dhead > .ib { display: none !important; }
-  .stage.drawer-off .drawer { display: flex !important; }
-  .pop { max-height: calc(var(--stack-view-h) - 2 * var(--gutter)); }
+  .topbar .score { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .viewer, .viewer.sb-off, .viewer.kf-off, .viewer.sb-off.kf-off { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr) 0; }
+  .side, .drawer { grid-row: 1; z-index: var(--z-drawer); box-shadow: var(--shadow-l); }
+  .side { grid-column: 2 / 4; justify-self: start; width: min(var(--side-w), 100%); }
+  .drawer { grid-column: 3 / 5; justify-self: end; width: min(var(--drawer-w), 100%); }
+  .bar { height: auto; padding: 8px 12px 6px; }
+  .ctl { flex-wrap: wrap; row-gap: 6px; }
+  .ctl .grow, .clock-sub { display: none; }
   .details { position: fixed; inset: 0; z-index: 60; border-radius: 0; }      /* (over the sticky top bar) */
   .export-dlg { bottom: 12px; max-height: calc(100vh - 24px); }
 }
 @media (max-width: 599px) {
   .brand { font-size: var(--fs-s); }
+  /* (a phone: the star stands for the name; the JSON export and the GitHub link make room for the view's controls) */
+  body.loaded .brand, .top-r #export-btn, .top-r .gh-link { display: none !important; }
+  .top-r .view-toggle { margin-right: 2px; }
   .crumb { display: none; }
   .top-r { gap: 0; }
   .top-r .tb { padding: 0 10px; margin-left: 4px; }
-  .score { gap: 8px; padding: 5px 12px; max-width: calc(100% - 114px); left: auto; right: calc(var(--gutter) + 44px); transform: none; }
+  .score { gap: 8px; padding: 4px 12px; }
   .score .meta { display: none; }
   .bar-r .pill { padding: 0 8px; }
   .ex-row, .ex-custom, .ex-sub { grid-template-columns: 84px minmax(0, 1fr); }
