@@ -14,7 +14,6 @@ import { upperBound } from '../app/match.js';
 import { Controllers } from './controllers.js';
 import { setObjectLighting } from './lighting.js';
 import { declutter } from './xray.js';
-import { hitsAt, hitLabel } from '../app/hitMarks.js';
 
 const C4 = window.C4;
 const CFG = C4.mapConfig;
@@ -545,77 +544,6 @@ export class Actors {
       out.push({ it, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, depth: v.z });
     }
     return out;
-  }
-
-  /** the Damage button's hits (the player bar, key G - hitMarks.js): over each player hit in the last HIT_LIFE "84 head" (the
-   *  body part alone where the demo has no amount), rising and fading; a head hit in yellow, the lethal one in red; a cross on
-   *  the impact where the demo has it (CODTV). Every shooter's hits, in step with the playback */
-  projectHitDamage(camera, w, h, t) {
-    const onScreen = p => p.z < 1 && p.x > -1.1 && p.x < 1.1 && p.y > -1.1 && p.y < 1.1;
-    const px = (p, ww, hh) => [(p.x + 1) / 2 * ww, (1 - p.y) / 2 * hh];
-    const nodes = this.dmgNodes || (this.dmgNodes = []);
-    const marks = this.hitNodes || (this.hitNodes = []);
-    const v = this._dmgV || (this._dmgV = new THREE.Vector3());
-    const impact = this._dmgP || (this._dmgP = new THREE.Vector3());
-    let n = 0, m = 0;
-    if (this.hitDamage && this.M.d) {
-      const slot = new Map();
-      for (const { h: hit, age } of hitsAt(this.M.d, t)) {
-        const fade = String(Math.max(0, 1 - age));
-        if (hit.x != null) {
-          impact.set(hit.x, hit.y, hit.z).project(camera);
-          if (onScreen(impact)) {
-            const [ix, iy] = px(impact, w, h);
-            let mark = marks[m];
-            if (!mark) {
-              mark = document.createElement('div');
-              mark.className = 'p3-hit';
-              this.layer.append(mark);
-              marks[m] = mark;
-            }
-            mark.style.display = '';
-            mark.style.left = ix.toFixed(1) + 'px';
-            mark.style.top = iy.toFixed(1) + 'px';
-            mark.style.opacity = fade;
-            m++;
-          }
-        }
-        // over the player hit: where he is drawn, else where the demo had him at the hit (else over the impact)
-        const it = this.items.get(hit.victim);
-        if (it && it.visible && it.sample) {
-          const top = it.sample.prone ? 40 : it.sample.crouch ? 70 : 96;
-          v.set(it.pos.x, it.pos.y, it.pos.z + top);
-        } else {
-          const s = this.M.sampleAt(hit.victim, hit.t);
-          if (s) v.set(s.x, s.y, s.z + (s.prone ? 40 : s.crouch ? 70 : 96));
-          else if (hit.x != null) v.set(hit.x, hit.y, hit.z + 18);
-          else continue;
-        }
-        v.project(camera);
-        if (!onScreen(v)) continue;
-        const k = slot.get(hit.victim) || 0;
-        slot.set(hit.victim, k + 1);
-        const [x, y] = px(v, w, h);
-        let node = nodes[n];
-        if (!node) {
-          node = document.createElement('div');
-          node.className = 'p3-dmg';
-          this.layer.append(node);
-          nodes[n] = node;
-        }
-        const text = hitLabel(hit);
-        if (node.textContent !== text) node.textContent = text;
-        node.classList.toggle('head', hit.head && !hit.lethal);
-        node.classList.toggle('kill', hit.lethal);
-        node.style.display = '';
-        node.style.left = x.toFixed(1) + 'px';
-        node.style.top = (y - age * 28 - k * 15).toFixed(1) + 'px';
-        node.style.opacity = fade;
-        n++;
-      }
-    }
-    for (let i = n; i < nodes.length; i++) nodes[i].style.display = 'none';
-    for (let i = m; i < marks.length; i++) marks[i].style.display = 'none';
   }
 
   /** HTML labels above the heads (after the camera moved); X-Ray "Players + names": overlapping labels

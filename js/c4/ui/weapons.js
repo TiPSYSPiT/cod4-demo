@@ -26,6 +26,8 @@
     if (pm) for (const [k, v] of Object.entries(pm.params || {})) { if (v == null) delete P[k]; else P[k] = v; }
     return P;
   }
+  /** (for the damage - app/damage.js: a hit's full damage from the weapon file's hit-location multiplier) */
+  C4.weaponFile = { params: weaponParams, isPromod };
 
   /** the damage of a hit with numbers P at distance dist (units) to hit location key (locHead ...) */
   function damageAt(P, dist, locKey) {

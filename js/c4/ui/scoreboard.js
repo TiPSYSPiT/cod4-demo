@@ -10,11 +10,11 @@
   const multi3 = p => (p.combat ? p.combat.multi[3] + p.combat.multi[4] + p.combat.multi[5] : 0);
   const byScore = (a, b) => (b.score == null ? -Infinity : b.score) - (a.score == null ? -Infinity : a.score);
   const round1 = v => v == null ? null : Math.round(v * 10) / 10;
-  // DMG / ADR (combat.js damage): the CODTV bullet hits on enemies while a match round was live - raw, as the server
-  // recorded them; null in a demo without damage data
-  const DMG_TITLE = 'damage dealt: the raw damage of the bullet hits on enemies while a match round was live, as the server recorded it ' +
-    '(CODTV data of a CoD4X server demo; after the mod\'s damage scaling, not capped at the victim\'s health). Grenades, melee, falls and the bomb ' +
-    'are not in the data; damage on teammates is not counted (shown in the tooltip)';
+  // DMG / ADR (js/app/damage.js - the one place damage is worked out): the effective damage of the CODTV bullet hits on
+  // enemies while a match round was live; null in a demo without damage data
+  const DMG_TITLE = 'damage dealt: the effective damage of the bullet hits on enemies while a match round was live - each hit counted up to the ' +
+    'health the victim had left (no overkill: a 441 sniper hit on a full-health player counts 100; health regenerates as in the game). ' +
+    'CODTV data of a CoD4X server demo. Grenades, melee, falls and the bomb are not in the data; damage on teammates is not counted (shown in the tooltip)';
   const ADR_TITLE = 'average damage per round: DMG / the match rounds the player played (on a team when the round went live)';
   const NO_DAMAGE = 'No damage data in this demo (only a CoD4X server\'s CODTV recording has damage values)';
   /** why a player's DMG is n/a: no data in the demo, or a record that misses hits of his (combat.js coverage) */
@@ -22,16 +22,13 @@
     ? 'The demo\'s damage data does not cover this player\'s hits: ' + p.damageIncomplete.killsWithout + ' of ' + p.damageIncomplete.kills + ' bullet kills' +
       (p.damageIncomplete.hitsWithout ? ' and ' + p.damageIncomplete.hitsWithout + ' of his hits the demo shows' : '') + ' have no damage record (the server recorded only some hits)'
     : NO_DAMAGE);
-  /** the ≈ of a value the record's scale was corrected for (combat.js scale: measured on the recording player's health) */
-  const scaleNote = (sc, recorded) => 'the server recorded the damage before the mod\'s bullet scaling: recorded ' + recorded + ' x ' + sc.factor +
-    ' (the factor measured on ' + sc.samples + ' hits on the recording player: his health lost / the recorded damage)';
   /** the ≈ of a value whose scale could not be checked (combat.js scale: too few hits on the recording player) */
   const unverifiedNote = sc => 'damage scale not verifiable: the recording player took ' + (sc.samples ? 'only ' + sc.samples + (sc.samples === 1 ? ' hit' : ' hits') : 'no hit') +
     ' that can be measured on his health - the values are as the server recorded them; some servers record the damage before the mod\'s bullet scaling (x 1.4)' +
     (sc.killMedian == null ? '' : '. His kills: a median of ' + sc.killMedian + ' recorded damage on the victim - ' +
       (sc.killMedian <= 85 ? 'it suggests the damage before the scaling (about 71 = 100 / 1.4)' : sc.killMedian >= 95 ? 'consistent with the damage done (about 100)' : 'no clear sign either way'));
-  /** the ≈ of a player's DMG / ADR: scaled, or the scale not verifiable */
-  const dmgMark = (p, sc) => (p.damageScaled ? approx(scaleNote(sc, p.damageRecorded)) : p.damageUnverified ? approx(unverifiedNote(sc)) : null);
+  /** the ≈ of a player's DMG / ADR: the scale not verifiable (app/damage.js damageUnverified) */
+  const dmgMark = (p, sc) => (p.damageUnverified ? approx(unverifiedNote(sc)) : null);
 
   /** team totals as numbers (shared by the table and the JSON download) */
   function teamTotals(rows) {
@@ -96,7 +93,7 @@
           deaths: p.deaths,
           kd: round2(kd(p)),
           damage: p.damage,
-          damageRecorded: p.damageRecorded,
+          damageByRound: p.damageByRound,
           damageIncomplete: p.damageIncomplete,
           adr: round1(p.adr),
           roundsPlayed: p.roundsPlayed,
@@ -129,7 +126,7 @@
         : 'This server\'s damage record does not cover ' + missing.length + (missing.length === 1 ? ' player\'s' : ' players\'') + ' hits completely - their DMG / ADR are n/a (hover a cell for why).');
     }
     const sc = d.damageScale;
-    if (sc && sc.factor !== 1) out.push('It recorded the damage before the mod\'s bullet scaling: DMG ≈ the recorded damage x ' + sc.factor + ' (measured on the recording player\'s health, ' + sc.samples + ' hits).');
+    if (sc && sc.factor !== 1) out.push('It recorded the damage before the hit location\'s multiplier and Promod\'s x1.4 (measured on the recording player\'s health, ' + sc.samples + ' hits): the damage is worked out as the game does it, from the weapon files.');
     else if (sc && !sc.verified) out.push('Its damage scale cannot be checked (too few hits on the recording player): DMG ≈ as recorded.');
     return out.join(' ');
   }
@@ -141,7 +138,7 @@
       ? approx('the player reconnected and the game sent no scoreboard for one of his sessions - score / assists of that session are missing')
       : p.scoreboardSessions > 1 ? approx('the player reconnected: the scoreboard sessions are summed (the game restarts at 0)') : null;
     const noRounds = d.rounds && !d.rounds.some(r => r.kind === 'round');
-    const dmgTip = (dmg, team, played) => 'DMG ' + dmg + (played != null ? ' in ' + played + (played === 1 ? ' round' : ' rounds') : '') +
+    const dmgTip = (dmg, team, played) => 'DMG ' + dmg + ' effective damage' + (played != null ? ' in ' + played + (played === 1 ? ' round' : ' rounds') : '') +
       (team ? ' · +' + team + ' damage on teammates (not counted)' : '');
     const adrNa = played => na(played === 0 ? 'no match round played' : noRounds ? 'no rounds in this game mode (ADR needs match rounds)' : 'no match round played');
     const approxStats = p => p.statsSource === 'killfeed'

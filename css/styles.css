@@ -935,17 +935,6 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
   text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000, 0 0 3px #000; padding-bottom: 4px; }
 .p3-label.stale { color: var(--spec); }
 .p3-label.focus { color: var(--accent); font-weight: 700; }
-/* the Damage button's hits (actors.js projectHitDamage, hitMarks.js): a body hit white, a head hit yellow, the lethal one red -
-   the Hits tab's colours */
-.p3-dmg { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none;
-  font: 700 13px var(--sans); color: #f2f2f4; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
-.p3-dmg.head { color: var(--hit-yellow); }
-.p3-dmg.kill { color: var(--hit-red); }
-.p3-hit { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; }
-.p3-hit::before, .p3-hit::after { content: ''; position: absolute; background: #ffe38a;
-  box-shadow: 0 0 2px #000, 0 0 1px #000; }
-.p3-hit::before { left: 0; right: 0; top: 6px; height: 2px; }
-.p3-hit::after { top: 0; bottom: 0; left: 6px; width: 2px; }
 /* the in-game chat over the view (chatOverlay.js, the player bar's Chat): left, above the game's kill feed, the newest line
    lowest; in 2D, 3D and fullscreen */
 .chat-ov { position: absolute; left: 14px; bottom: 30%; z-index: var(--z-view-ui); max-width: min(46%, 560px); display: flex; flex-direction: column;
@@ -954,6 +943,29 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
 .chat-line { padding: 2px 8px; border-radius: 4px; background: rgba(10, 10, 12, .62); font: 500 13px/1.35 var(--sans); color: #e9e9ec;
   text-shadow: 0 1px 1px #000; overflow-wrap: anywhere; }
 .chat-line.team { box-shadow: inset 2px 0 0 rgba(255, 255, 255, .35); }
+/* the damage list over the view (damageTicker.js, the player bar's Damage "List"): the POV player's hits by victim, at the
+   view's right below the server's round-start text and above the HUD's score / ammo (3D) and the map tools (2D); in 2D, 3D
+   and fullscreen, independent of the HUD button; hidden while the scoreboard (Tab) is shown, moved left of the kill feed
+   column while that shows over the view in fullscreen */
+.dmg-tk { position: absolute; top: 22%; right: var(--drawer-space); z-index: var(--z-view-ui); width: 200px; max-width: calc(50% - var(--drawer-space));
+  max-height: 56%; overflow: hidden; display: flex; flex-direction: column; gap: 6px; pointer-events: none; font: 500 12px/1.35 var(--sans);
+  transition: right .22s ease; }
+.dmg-tk[hidden] { display: none; }
+.dmg-tk-g, .dmg-tk-note { background: rgba(10, 10, 12, .62); border-radius: 6px; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+.dmg-tk-g { padding: 5px 9px 6px; }
+.dmg-tk-note { padding: 4px 9px; color: #b9b9c0; font-size: 11px; }
+.dmg-tk-note[hidden] { display: none; }
+.dmg-tk-h { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 12.5px; text-shadow: 0 1px 1px #000; }
+.dmg-tk-h .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dmg-tk-h .tot { flex: none; color: #c9c9cf; font-weight: 600; font-size: 11px; font-variant-numeric: tabular-nums; }
+.dmg-tk-l { display: flex; gap: 7px; padding-left: 4px; color: #e9e9ec; font-variant-numeric: tabular-nums; text-shadow: 0 1px 1px #000; }
+.dmg-tk-l .v { min-width: 30px; text-align: right; font-weight: 700; }
+.dmg-tk-l .m { margin-left: auto; font-size: 10.5px; font-weight: 700; }
+.dmg-tk-l.hs { color: var(--hit-yellow); }
+.dmg-tk-l.kill { color: var(--hit-red); }
+.dmg-tk-more { padding-left: 4px; color: #9a9aa2; font-size: 11px; }
+#viewport:has(> .scores-canvas:not([hidden])) .dmg-tk { visibility: hidden; }
+.viewer.fs:not(.fs-idle):has(> .drawer:not([hidden])) .dmg-tk { right: calc(min(var(--drawer-w), 100% - 2 * var(--gutter)) + 2 * var(--gutter)); }
 .chat-tag { color: var(--muted); font-weight: 600; }
 .chat-name { font-weight: 700; }
 .chat-note { color: var(--muted); font-style: italic; }

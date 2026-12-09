@@ -37,7 +37,11 @@
  *    (handOver) and the bitmap is closed - what the texture had from the start before: an image the browser can decode
  *    again (another upload: the next demo's renderer for the shared textures, a restored WebGL context, needsUpdate),
  *    with its compressed bytes as its memory. A bitmap nothing drew for KEEP_MS (a prop out of sight, a hidden effect)
- *    is handed over as well - such a texture is then decoded at its first draw, as all were before - and at most
+ *    is uploaded first where a view gave its renderer (setTextureUploader: renderer.initTexture - a copy of the decoded
+ *    bitmap, at most TEXELS_PER_FRAME a frame) and then handed over: its first draw later - a seek to another part of the
+ *    map - finds its texels on the GPU instead of decoding the <img> on the main thread (Chrome: 0.85 s for the textures
+ *    of coastal's first seek, in one frame). Without a view it is handed over undrawn and decoded at its first draw, as
+ *    all were before - and at most
  *    KEEP_TEXELS wait undrawn in their textures, in the order the textures were asked for (the world's first): beyond
  *    that the ones the last frame did not draw go at once (frameDrawn), and before a view's first frame the next ones
  *    wait decoded in `ready` (at most DECODE_AHEAD) and behind them the files as bytes. The worker is ended when it has
@@ -107,6 +111,14 @@ const MAX_DECODES = 6;                  // images in the decoder at a time
 const KEEP_TEXELS = 48 << 20;           // bitmaps in their textures and not drawn yet: at most this many texels (192 MB)
 const KEEP_MS = 5000;                   // one of them nothing drew for this long is handed over undrawn
 const HANDOVERS_PER_FRAME = 12;
+// the upload of a texture nothing drew yet (setTextureUploader): fn(texture), or null
+let uploader = null;
+/** fn(texture) uploads a texture to the GPU (the 3D view: renderer.initTexture) - a bitmap nothing drew for KEEP_MS is
+ *  uploaded before it is handed over (above). -> a function that ends it */
+export function setTextureUploader(fn) {
+  uploader = fn;
+  return () => { if (uploader === fn) uploader = null; };
+}
 const IDLE_MS = 10000;                  // the worker is ended after this long without work
 const BATCH_MS = 16;                    // the worker's answers come in one message per this long (the tests' at once)
 const FRAME = 1000 / 60;
@@ -411,8 +423,18 @@ function pump() {
   // first frame none is passed by: the next ones wait behind them. (A hidden page draws no frames: all go at once.)
   const seen = Math.max(lastFrame, lastUpload), hidden = document.hidden;
   const passed = r => hidden || now - r.at > KEEP_MS || (shownTexels >= KEEP_TEXELS && seen > r.at);
+  // (an undrawn one is uploaded first where a view gave its renderer - this frame's share of them; its onUpdate marks it
+  // uploaded - the rest wait for the next frame)
+  const upload = !hidden && !!uploader;
+  let early = TEXELS_PER_FRAME;
   while (shown.length && (shown[0].uploaded || passed(shown[0]))) {
-    const r = shown.shift();
+    const r = shown[0];
+    if (!r.uploaded && upload && r.t && r.t.image === r.image) {
+      if (early <= 0) break;
+      early -= r.n;
+      try { uploader(r.t); } catch (err) { /* (a lost context: handed over undrawn, as without a view) */ }
+    }
+    shown.shift();
     if (!r.uploaded) { r.uploaded = true; shownTexels -= r.n; over.push(r); }
   }
   for (let k = 0; (hidden || k < HANDOVERS_PER_FRAME) && over.length; k++) handOver(over.shift());

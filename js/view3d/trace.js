@@ -3,7 +3,8 @@
  * LEAF triangles per leaf), with the surface type of every triangle (world.json groups: the material's
  * surfaceTypeBits). The game traces against the collision model (brushes, terrain); the render
  * triangles are the same surfaces for walls, floors and terrain, but also include decals and some
- * detail the collision leaves out. Built on first use (about 0.2-0.5 s for 100-200k triangles). */
+ * detail the collision leaves out. Built on first use (Node: 25 - 60 ms for 100 - 270k triangles; each triangle's bounds
+ * computed once - 20 - 25 % less than reading its vertices at every level, the same hierarchy: FINAL test H2 2026-12-09). */
 
 const LEAF = 8;
 
@@ -40,10 +41,16 @@ export class WorldTracer {
     const n = this.I.length / 3, P = this.P, I = this.I;
     const tris = new Uint32Array(n);
     const cx = new Float32Array(n), cy = new Float32Array(n), cz = new Float32Array(n);
+    // (every triangle's bounds once: the nodes' bounds below read 6 floats per triangle instead of its 3 vertices through
+    // the index at every level - the same bounds, the same hierarchy; freed with the build)
+    const tb = new Float32Array(6 * n);
     for (let t = 0; t < n; t++) {
       tris[t] = t;
       const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
       cx[t] = (P[a] + P[b] + P[c]) / 3; cy[t] = (P[a + 1] + P[b + 1] + P[c + 1]) / 3; cz[t] = (P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+      const o = 6 * t;
+      tb[o] = Math.min(P[a], P[b], P[c]); tb[o + 1] = Math.min(P[a + 1], P[b + 1], P[c + 1]); tb[o + 2] = Math.min(P[a + 2], P[b + 2], P[c + 2]);
+      tb[o + 3] = Math.max(P[a], P[b], P[c]); tb[o + 4] = Math.max(P[a + 1], P[b + 1], P[c + 1]); tb[o + 5] = Math.max(P[a + 2], P[b + 2], P[c + 2]);
       if ((t & 4095) === 4095) yield;
     }
     const maxNodes = 8 * Math.ceil(n / LEAF) + 64;
@@ -60,12 +67,9 @@ export class WorldTracer {
       // bounds of the triangles
       let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
       for (let k = lo; k < hi; k++) {
-        const t = tris[k];
-        for (let v = 0; v < 3; v++) {
-          const o = 3 * I[3 * t + v];
-          const x = P[o], y = P[o + 1], z = P[o + 2];
-          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
-        }
+        const o = 6 * tris[k];
+        if (tb[o] < x0) x0 = tb[o]; if (tb[o + 1] < y0) y0 = tb[o + 1]; if (tb[o + 2] < z0) z0 = tb[o + 2];
+        if (tb[o + 3] > x1) x1 = tb[o + 3]; if (tb[o + 4] > y1) y1 = tb[o + 4]; if (tb[o + 5] > z1) z1 = tb[o + 5];
       }
       bmin[3 * node] = x0; bmin[3 * node + 1] = y0; bmin[3 * node + 2] = z0;
       bmax[3 * node] = x1; bmax[3 * node + 1] = y1; bmax[3 * node + 2] = z1;

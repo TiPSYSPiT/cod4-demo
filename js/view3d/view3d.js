@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import '../c4/ui/killfeed.js';                     // C4.killfeed (an ES module that installs itself on C4: see the file)
 import { loadWorld, fetchMapFiles, quiet, groundPlane, resolveMap, loadTexture, nextTask, setTaskSplitting } from './mapLoader.js';
-import { onTextureLoaded, frameDrawn, textureCounts, imagesWaiting } from './textures.js';
+import { onTextureLoaded, frameDrawn, textureCounts, imagesWaiting, setTextureUploader } from './textures.js';
 import { loadDataManifest } from './data.js';
 import { Actors, EYE, stanceOf, forward } from './actors.js';
 import { Effects } from './effects.js';
@@ -100,6 +100,20 @@ const UI_IDS = ['sidebar', 'drawer', 'controls'];
 // the players' view lines, the team rings at the models' feet, the enemies' names
 const ACTOR_SWITCHES = ['viewLines', 'rings', 'enemyNames'];
 
+/** what besides its material decides the shader program three.js builds for an object (View3D.compileNew): skinned,
+ *  instanced (with colours), batched, receives shadows, points / line / sprite, the geometry's attributes and morphs */
+const geoKinds = new WeakMap();
+function objectKind(o) {
+  const g = o.geometry;
+  let gk = '';
+  if (g) {
+    gk = geoKinds.get(g);
+    if (gk === undefined) { gk = Object.keys(g.attributes).sort().join(',') + '/' + Object.keys(g.morphAttributes || {}).join(','); geoKinds.set(g, gk); }
+  }
+  return '|' + (o.isSkinnedMesh ? 'S' : '') + (o.isInstancedMesh ? 'I' + (o.instanceColor ? 'c' : '') : '') + (o.isBatchedMesh ? 'B' : '') +
+    (o.receiveShadow ? 'r' : '') + (o.isPoints ? 'P' : o.isLine ? 'L' : o.isSprite ? 's' : '') + '|' + gk;
+}
+
 export class View3D {
   constructor(replay, container) {
     this.key = '3d';
@@ -186,6 +200,8 @@ export class View3D {
     // from the map's other loading work - the effects' traces were ready 2 s later)
     // (a texture got its image: drawn within 250 ms - or in the next frame while <img> textures wait for drawn frames,
     // textures.js pump: Firefox)
+    // (a texture nothing drew yet goes to the GPU before its bitmap is given up: a later seek finds it there - textures.js)
+    this.offUploader = setTextureUploader(t => this.renderer.initTexture(t));
     this.offTextures = onTextureLoaded(() => {
       if (imagesWaiting()) { this.needsRender = true; return; }
       if (!this.texTimer) this.texTimer = setTimeout(() => { this.texTimer = 0; this.needsRender = true; }, 250);
@@ -201,7 +217,6 @@ export class View3D {
     // the bullet tracers (tracers.js)
     this.tracers = new Tracers(this.scene, this.M);
     this.setTracers(displaySwitch('tracers'));
-    this.setHitDamage(!!this.R.damageOn);             // (the player bar's Damage button, key G - replay.js setDamage)
     // the game's HUD in first person (hud.js): a 2D canvas over the view (Tab's scoreboard: js/app/scoresOverlay.js)
     this.hud = new GameHud(this.M, null);
     this.hud.onChange = () => { this.needsRender = true; };
@@ -349,7 +364,8 @@ export class View3D {
         if (this.mapMarks) this.mapMarks.dispose();
         this.mapMarks = new MapMarks(this.scene, w.entities);
         // the script models: destructible cars and the gametypes' objects, with their state from the demo
-        this.scriptModels = new ScriptModels(this.M, w.scriptModels, this.characters, w.lightGrid, () => { this.needsRender = true; }, w.props);
+        // (a model loaded: a hidden mesh of it, its shaders compiled in the background before an item shows it - warmMeshes)
+        this.scriptModels = new ScriptModels(this.M, w.scriptModels, this.characters, w.lightGrid, () => { this.needsRender = true; if (this.scriptModels && this.scriptModels.warmMeshes()) this.warmShaders(); }, w.props);
         this.scriptModels.setCollision(w.scriptCollision);
         this.scene.add(this.scriptModels.group);
         // the dropped weapons and the grenades in flight (worldWeapons.js)
@@ -501,8 +517,9 @@ export class View3D {
     if (this.step('shaders')) this.step('shaders').start('shaders');
     this.info.set('Preparing the 3D view (shaders) …', { open: !this.step('shaders') });
     try {
-      if (parallel) await r.compileAsync(this.scene, this.camera);
+      if (parallel) await this.compileNew(this.scene, this.camera, true);
       else { r.compile(this.scene, this.camera); await this.gpuIdle(); }
+      await this.firstUse(parallel);
     } catch (err) {
       console.warn('shader warm-up:', err);
     } finally {
@@ -526,10 +543,63 @@ export class View3D {
       while (!this.destroyed && !gl.isContextLost() && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - t0 < maxMs) await new Promise(res => setTimeout(res, 30));
     } finally { gl.deleteSync(f); }
   }
+  /** the shaders of what in `scene` no warm-up has compiled yet (parallel: compileAsync -> Promise, when they are ready) - with
+   *  KHR_parallel_shader_compile (Chrome) only: without it (Firefox) the whole scene's compile at every warm-up stays. There
+   *  the compiles of the new objects alone, queued within a few ms of each other, made Firefox's main thread wait for all of
+   *  them in one piece (1.9 - 2.5 s, PWebGL SyncPing), and holding the warm-ups back to one at a time made the 3D view ready
+   *  0.6 - 1.1 s later (FINAL test H1 2026-12-09: loadbench ab1 / ab2).
+   *  three.js's compile() works out every mesh's program parameters and key even where the program exists (getParameters,
+   *  getProgramCacheKey): with the whole scene compiled again for each model that came in, that was 2.4 - 2.6 s of a load's
+   *  main thread (Chrome profile, FINAL test H1 2026-12-09) against 13 - 35 ms for the map's first warm-up. Per scene the
+   *  materials done, by object kind (skinned, instanced, receives shadows, the geometry's attributes - what makes three.js
+   *  build another program for one material) and material version; forgotten when what every program depends on changes
+   *  (the visible lights, the fog, the tone mapping, the shadow map). What this misses is compiled at its first draw, as
+   *  without a warm-up: the same pictures. */
+  compileNew(scene, camera, parallel) {
+    const r = this.renderer, W = this.warmed || (this.warmed = new WeakMap());
+    let lights = '';
+    scene.traverseVisible(o => { if (o.isLight) lights += o.type + (o.castShadow ? '+' : '') + ','; });
+    const key = lights + '|' + (scene.fog ? scene.fog.type : '') + '|' + r.toneMapping + '|' + r.outputColorSpace + '|' + r.shadowMap.enabled + r.shadowMap.type + '|' + (scene.environment ? 1 : 0);
+    let w = W.get(scene);
+    if (!w || w.key !== key) W.set(scene, w = { key, done: new WeakMap() });
+    const list = [];
+    scene.traverse(o => {
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+      const k = objectKind(o), mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (mats.some(m => { const d = w.done.get(m); return !d || !d.has(m.version + k); })) list.push([o, k, mats]);
+    });
+    if (!list.length) return Promise.resolve();
+    for (const [, k, mats] of list) for (const m of mats) { let d = w.done.get(m); if (!d) w.done.set(m, d = new Set()); d.add(m.version + k); }
+    // (compile() walks its first argument with traverse() and takes the lights, fog and environment from the scene: these
+    // objects only, as parts of `scene`)
+    const part = new THREE.Object3D();
+    part.traverse = fn => { for (const [o] of list) fn(o); };
+    if (parallel) return r.compileAsync(part, camera, scene);
+    r.compile(part, camera, scene);
+    return Promise.resolve();
+  }
+  /** the compiled programs' first use ahead of their first draw, a few ms per task: three.js reads a program's uniforms and
+   *  attributes when a frame first draws with it (onFirstUse), and the browser waits there for the program's link - Firefox:
+   *  13 programs, 292 ms of the 612 ms frame after a seek to a quarter of FPS_368206_mp_crash_9x6H; Chrome 0.28 s of the
+   *  load's frames (getProgramParameter, FINAL test F3 2026-12-09). Only programs whose link is done: Chrome asks without
+   *  waiting (isReady, KHR_parallel_shader_compile); without it (Firefox) only after gpuIdle. The same uniforms are read
+   *  either way: the same pictures. */
+  async firstUse(parallel) {
+    const used = this.usedPrograms || (this.usedPrograms = new WeakSet());
+    let t0 = performance.now();
+    for (const p of (this.renderer.info.programs || []).slice()) {
+      if (this.destroyed) return;
+      if (used.has(p) || !p.getUniforms || !p.program) continue;
+      if (parallel && !p.isReady()) continue;
+      p.getUniforms(); used.add(p);
+      if (performance.now() - t0 > 8) { await new Promise(res => setTimeout(res, 0)); t0 = performance.now(); }
+    }
+  }
   /** the shaders of everything in the scene, also what is hidden now (a prop's coarse LOD, an effect's sprite), compiled in the
    *  background shortly after something loaded: otherwise the first frame that shows it stops for up to 300 ms in mid-playback */
   warmShaders(gate = false) {
     clearTimeout(this.warmTimer);
+    if (this.scriptModels) this.scriptModels.warmMeshes();        // (the loaded script models' meshes, hidden: compiled here too)
     // gate: what just loaded is in the scene now - no frame until its shaders are compiled (the view keeps its last
     // frame meanwhile); otherwise 300 ms later, in the background
     const run = async () => {
@@ -538,11 +608,15 @@ export class View3D {
       if (gate) this.warming++;
       try {
         for (const [scene, camera] of [[this.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]]) {
-          if (parallel) await this.renderer.compileAsync(scene, camera).catch(() => null);
+          if (parallel) await this.compileNew(scene, camera, true).catch(() => null);
           else this.renderer.compile(scene, camera);
         }
         // (without the extension: the compiles are queued - waited for without blocking before a gated frame)
         if (!parallel && gate) await this.gpuIdle();
+        // (the new programs' first use: before the gated frame; else in the background, when they are linked)
+        if (gate) await this.firstUse(parallel);
+        else if (parallel) this.firstUse(true);
+        else this.gpuIdle().then(() => this.firstUse(false));
       } finally {
         if (gate) { this.warming--; this.needsRender = true; }
       }
@@ -793,11 +867,6 @@ export class View3D {
     this.tracers.enabled = on;
     if (this.tracersBox) this.tracersBox.checked = on;
     if (user) store(K.tracers, on ? 'on' : 'off');
-    this.needsRender = true;
-  }
-  /** the hits at the players hit (hitMarks.js: the damage and body part, a cross on the impact) - the player bar's Damage */
-  setHitDamage(on) {
-    this.actors.hitDamage = !!on;
     this.needsRender = true;
   }
   /** the hint while the sound is wanted and the page has had no click yet */
@@ -1126,7 +1195,6 @@ export class View3D {
     if (glowing !== this.glowShown) { this.glowShown = glowing; this.hudGlow.classList.toggle('empty', !glowing); }
     if (!this.exporting) {
       this.actors.projectLabels(this.camera, this.w, this.h, hideClient);
-      this.actors.projectHitDamage(this.camera, this.w, this.h, this.t || 0);
       this.effects.projectLabels(this.camera, this.w, this.h);
     }
     // work that goes on over several frames: the effects' collision simulations past this frame's budget (fx.js), a lamp's
@@ -1159,7 +1227,7 @@ export class View3D {
   }
 
   /** the player whose view the HUD's relations go by: the selected one, else the demo's own */
-  povAt(t) { return this.R.focus != null ? this.R.focus : this.M.followedAt(t); }
+  povAt(t) { return this.R.povAt(t); }
 
   /** the viewer's controls over the 3D canvas (rail, score, drawer, the playback bar) as the HUD's safe area: per
    *  control the canvas edge it hugs, inset past it (device pixels) */
@@ -1242,6 +1310,7 @@ export class View3D {
     if (this.sound) { this.sound.dispose(); this.sound = null; }
     if (this.offArm) this.offArm();
     this.offTextures();
+    this.offUploader();
     clearTimeout(this.texTimer);
     dropHint(this.camHint);
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });

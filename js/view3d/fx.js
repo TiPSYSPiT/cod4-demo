@@ -561,6 +561,17 @@ function perpendicular(v) {                                           // Perpend
   return [p[0] / l, p[1] / l, p[2] / l];
 }
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// (in place: orientation() - the same arithmetic as cross / perpendicular)
+const Z_AXIS = [0, 0, 1], Y_AXIS = [0, 1, 0];
+function crossTo(a, b, out) { const x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0]; out[0] = x; out[1] = y; out[2] = z; return out; }
+function perpendicularTo(v, out) {
+  const a0 = Math.abs(v[0]), a1 = Math.abs(v[1]), a2 = Math.abs(v[2]);
+  const i = a0 <= a1 && a0 <= a2 ? 0 : a1 <= a2 ? 1 : 2;
+  const d = v[i];
+  const p0 = (i === 0 ? 1 : 0) - d * v[0], p1 = (i === 1 ? 1 : 0) - d * v[1], p2 = (i === 2 ? 1 : 0) - d * v[2], l = Math.hypot(p0, p1, p2) || 1;
+  out[0] = p0 / l; out[1] = p1 / l; out[2] = p2 / l;
+  return out;
+}
 function normalize(v) { const l = Math.hypot(v[0], v[1], v[2]); if (l) { v[0] /= l; v[1] /= l; v[2] /= l; } return l; }
 function rotateAround(v, axis, deg) {                                 // RotatePointAroundVector
   const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), d = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
@@ -591,25 +602,27 @@ function offsetOrigin(e, frame, seed, out) {
   }
 }
 const IDENTITY = { origin: [0, 0, 0], axis: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
-function orientation(e, frame, seed) {                                // FX_GetOrientation (a static effect: frameNow = frameAtSpawn)
+/** (out: an orientation to fill - {origin: [3], axis: [[3], [3], [3]]} - instead of new arrays: place()'s, valid until its next
+ *  call; a bounce path keeps its own. 4 - 10 MB/s of the 3D view's allocations, FINAL test H4 2026-12-09) */
+function orientation(e, frame, seed, out = null) {                    // FX_GetOrientation (a static effect: frameNow = frameAtSpawn)
   const run = e.flags & F.RUN_MASK;
   if (!run) return IDENTITY;
   if (run !== F.RUN_OFFSET) return frame;
-  const origin = [0, 0, 0], o = [0, 1, 2].map(k => e.spawnOrigin[k][1] * RAND[seed + K.ORIGIN + k] + e.spawnOrigin[k][0]);
+  const R = out || { origin: [0, 0, 0], axis: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] };
+  const origin = R.origin, fwd = R.axis[0], left = R.axis[1], up = R.axis[2], SO = e.spawnOrigin;
+  const o0 = SO[0][1] * RAND[seed + K.ORIGIN] + SO[0][0], o1 = SO[1][1] * RAND[seed + K.ORIGIN + 1] + SO[1][0], o2 = SO[2][1] * RAND[seed + K.ORIGIN + 2] + SO[2][0];
   const A = frame.axis;
-  if (e.flags & F.SPAWN_RELATIVE) for (let k = 0; k < 3; k++) origin[k] = frame.origin[k] + o[0] * A[0][k] + o[1] * A[1][k] + o[2] * A[2][k];
-  else for (let k = 0; k < 3; k++) origin[k] = frame.origin[k] + o[k];
-  const fwd = [0, 0, 0];
+  if (e.flags & F.SPAWN_RELATIVE) for (let k = 0; k < 3; k++) origin[k] = frame.origin[k] + o0 * A[0][k] + o1 * A[1][k] + o2 * A[2][k];
+  else { origin[0] = frame.origin[0] + o0; origin[1] = frame.origin[1] + o1; origin[2] = frame.origin[2] + o2; }
+  fwd[0] = 0; fwd[1] = 0; fwd[2] = 0;
   offsetOrigin(e, frame, seed, fwd);
   for (let k = 0; k < 3; k++) origin[k] += fwd[k];
   if (!normalize(fwd)) { fwd[0] = 1; fwd[1] = 0; fwd[2] = 0; }
-  let left, up;
-  if ((e.flags & F.OFFSET_MASK) === F.OFFSET_SPHERE) { up = perpendicular(fwd); left = cross(up, fwd); }
+  if ((e.flags & F.OFFSET_MASK) === F.OFFSET_SPHERE) { perpendicularTo(fwd, up); crossTo(up, fwd, left); }
   else {
-    const u = Math.abs(fwd[2]) < 0.999 ? [0, 0, 1] : [0, 1, 0];
-    left = cross(u, fwd); normalize(left); up = cross(fwd, left);
+    crossTo(Math.abs(fwd[2]) < 0.999 ? Z_AXIS : Y_AXIS, fwd, left); normalize(left); crossTo(fwd, left, up);
   }
-  return { origin, axis: [fwd, left, up] };
+  return R;
 }
 function toWorld(o, p, out) {                                         // FX_OrientationPosToWorldPos
   const A = o.axis;
@@ -772,7 +785,7 @@ void main() {
       return { def, frame: { origin: p.origin, axis }, begin: Math.round(p.delay * 1000), seed: (i * 7919 + 13) % SEEDS,
         light: def && def.flags & 1 ? this.packedLighting(p.origin) : null };
     }).filter(e => e.def);
-    this.tmp = { local: [0, 0, 0], world: [0, 0, 0], vel: [0, 0, 0], base: [0, 0, 0], d: [0, 0, 0], col: [0, 0, 0, 0], pos: [0, 0, 0], dc: [0, 0, 0], tan: [0, 0, 0],
+    this.tmp = { orient: { origin: [0, 0, 0], axis: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] }, local: [0, 0, 0], world: [0, 0, 0], vel: [0, 0, 0], base: [0, 0, 0], d: [0, 0, 0], col: [0, 0, 0, 0], pos: [0, 0, 0], dc: [0, 0, 0], tan: [0, 0, 0],
       placed: { orient: null, world: null, baseVel: null, rest: null } };
     this.penetration = common ? common.penetration || null : null;
     this.paths = new Map();                         // colliding elements: their simulated paths
@@ -1404,7 +1417,7 @@ void main() {
    *  moved by the velocity curve and gravity, or along its simulated bounces -> {orient, world, baseVel,
    *  rest} (this.tmp's object and arrays, valid until the next call) or null (died on touch) */
   place(eff, e, index, played, sequence, seed, begin, life, elapsed, now) {
-    const run = e.flags & F.RUN_MASK, frame = run ? this.frameOf(eff, now) : this.frameOf(eff, played), orient = orientation(e, frame, seed);
+    const run = e.flags & F.RUN_MASK, frame = run ? this.frameOf(eff, now) : this.frameOf(eff, played), orient = orientation(e, frame, seed, this.tmp.orient);
     const local = this.tmp.local, world = this.tmp.world;
     if (run === F.RUN_OFFSET) { local[0] = 0; local[1] = 0; local[2] = 0; }
     else {

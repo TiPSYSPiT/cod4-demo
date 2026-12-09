@@ -5,10 +5,11 @@
  * kills while the round is live (up to its decision), with the scoreboard rule for credit (kdRule). The
  * players of a round are the team members the demo shows in it (a position in the round) - a player never
  * sent to the POV in a round is not counted there.
- * Damage (damage()): the rounds a player played, his damage and ADR - from the CODTV bullet hits only
- * (codtvDamage: a CoD4X server's demo; no other demo has damage values). A server's CODTV record is not always complete
- * (one records only the hits around the recording player) nor always the damage done (one records it before the mod's x1.4
- * bullet scaling): both are checked per demo - coverage(), scale(). */
+ * Damage (damage()): the rounds a player played and what the damage builds on - the damage itself (effective damage, DMG,
+ * ADR) is js/app/damage.js's, on the main thread. The CODTV bullet hits (codtvDamage: a CoD4X server's demo; no other demo
+ * has damage values): a server's record is not always complete (one records only the hits around the recording player) nor
+ * always the damage done (one records it before the hit location's multiplier and Promod's x1.4): both are checked per
+ * demo - coverage(), scale(). */
 C4.define('combat', function (C4) {
   'use strict';
   const TRADE_MS = 5000;
@@ -29,19 +30,16 @@ C4.define('combat', function (C4) {
     return out;
   }
 
-  /** The Scoreboard's DMG and ADR, per player: p.roundsPlayed, p.damage, p.adr, p.teamDamage.
-   *   roundsPlayed  the match rounds the player was on a team (allies / axis) when the round went live (after its
-   *                 strat time) and spawned in (a position in the round) - a late join counts from his first full
-   *                 round, a team switch on both sides, a player who left before a round or sat it out on the team
-   *                 (a substitute) not for it; without any positions in the demo the team alone; null without round
-   *                 logic (deathmatch and the like)
-   *   damage        the raw damage of his bullet hits on enemies while a match round was live, up to its decision -
-   *                 the value the server recorded (after the mod's scaling, overkill included: not capped at the
-   *                 victim's health); null when the demo has no damage data. Grenades, melee, falls and the bomb are
-   *                 not in the data. Without round logic: every live hit
-   *   adr           damage / roundsPlayed (null without either, or with 0 rounds)
-   *   teamDamage    his hits' damage on teammates (friendly fire on), not in damage
-   *  sideAt(client, t): the side the client is on (1 axis, 2 allies, else none) */
+  /** What the Scoreboard's DMG and ADR build on (the damage itself: js/app/damage.js, on the main thread, with the weapon
+   *  files), per player:
+   *   roundsPlayed      the match rounds the player was on a team (allies / axis) when the round went live (after its
+   *                     strat time) and spawned in (a position in the round) - a late join counts from his first full
+   *                     round, a team switch on both sides, a player who left before a round or sat it out on the team
+   *                     (a substitute) not for it; without any positions in the demo the team alone; null without round
+   *                     logic (deathmatch and the like)
+   *   damageIncomplete  the CODTV record misses hits of his (coverage) - his DMG is n/a
+   *  and d.damageScale (scale): how the server records the damage. sideAt(client, t): the side the client is on (1 axis,
+   *  2 allies, else none) */
   /** Is a player's CODTV record complete? Every hit of his the demo shows has to be in it: a bullet kill of his without his
    *  CODTV hit at the kill (the lethal hit always does damage), or the server's own hit event of his (fx3d.impacts, surfType
    *  flesh: sent to every client but the victim) on a living player with no CODTV record of his at that moment (damage 0
@@ -127,7 +125,7 @@ C4.define('combat', function (C4) {
     const hits = d.codtvDamage || [], has = hits.length > 0;
     const matchRounds = d.rounds.filter(live);
     const roundLogic = matchRounds.length > 0;
-    const per = new Map(d.players.map(p => [p.client, { rounds: 0, damage: 0, team: 0 }]));
+    const per = new Map(d.players.map(p => [p.client, { rounds: 0 }]));
     if (roundLogic && sideAt) {
       const shown = Object.values(d.positions || {}).some(P => P && P.t && P.t.length);
       for (const r of matchRounds) {
@@ -138,23 +136,8 @@ C4.define('combat', function (C4) {
         }
       }
     }
-    // the hits that count: while a match round is live, up to its decision (as the kills: combat, kdRule) - without
-    // round logic every hit of the live phase
-    const counts = h => {
-      if (!roundLogic) return true;
-      const ri = C4.events.roundAt(d.rounds, h.t);
-      if (ri < 0) return false;
-      const r = d.rounds[ri];
-      if (!live(r)) return false;
-      const from = r.start != null ? r.start : r.segStart, until = r.end != null ? r.end : r.segEnd;
-      return h.t >= from && h.t <= until;
-    };
-    for (const h of hits) {
-      const s = per.get(h.shooter);
-      if (!s || h.shooter === h.victim || !counts(h)) continue;
-      if (h.team) s.team += h.damage; else s.damage += h.damage;
-    }
-    // the record's coverage and scale (a player it does not cover completely: n/a; damage scaled when not 1: ≈)
+    // the record's coverage and scale (a player it does not cover completely: n/a; a scale not 1: a server that records the
+    // damage before the hit location's multiplier and Promod's x1.4 - js/app/damage.js works out the full damage)
     const cov = has ? coverage(d) : new Map(), sc = has ? scale(d) : { factor: 1, measured: null, samples: 0 };
     if (has) d.damageScale = sc;
     for (const p of d.players) {
@@ -162,12 +145,6 @@ C4.define('combat', function (C4) {
       const missing = c && (c.killsWithout || c.hitsWithout) ? { kills: c.kills, killsWithout: c.killsWithout, hitsWithout: c.hitsWithout } : null;
       p.roundsPlayed = roundLogic ? s.rounds : null;
       p.damageIncomplete = has ? missing : null;
-      p.damageRecorded = has && !missing ? s.damage : null;
-      p.damage = has && !missing ? Math.round(s.damage * sc.factor) : null;
-      p.damageScaled = has && !missing && sc.factor !== 1;
-      p.damageUnverified = has && !missing && !sc.verified;
-      p.teamDamage = has && !missing ? Math.round(s.team * sc.factor) : null;
-      p.adr = p.damage != null && p.roundsPlayed ? p.damage / p.roundsPlayed : null;
     }
   }
 

@@ -72,6 +72,7 @@ export class ViewModel {
     this.loads = new Map();              // gun|hands|hide -> Promise (settles when the rig is built or failed)
     this.fallbacks = new Map();          // world model name -> mesh
     this.clipBufs = new Map();           // clip name -> Promise<ArrayBuffer | null>
+    this.fileBufs = new Map();           // clip file -> Promise<ArrayBuffer> (one request per file: clips of two names share one)
     this.decoded = new Map();            // clip name -> decoded clip | null (failed)
     this.missing = new Set();            // weapons drawn with their world model or not at all
     this.current = null;                 // the shown rig / fallback mesh
@@ -172,7 +173,10 @@ export class ViewModel {
   loadClip(name) {
     if (!this.clipBufs.has(name)) {
       const c = this.table.clips[name];
-      this.clipBufs.set(name, this.library.binary(c.file).then(buf => { this.decoded.set(name, decodeClip(c, buf)); this.changed(); return buf; })
+      // (a file asked for once: a pull-out and its quick variant are one file - viewmodel_benellim4_pullout.bin was requested
+      // twice, FINAL test F1 2026-12-09; the buffer is only read)
+      if (!this.fileBufs.has(c.file)) this.fileBufs.set(c.file, this.library.binary(c.file));
+      this.clipBufs.set(name, this.fileBufs.get(c.file).then(buf => { this.decoded.set(name, decodeClip(c, buf)); this.changed(); return buf; })
         .catch(err => { console.warn('view animation', name, err); this.decoded.set(name, null); return null; }));
     }
     return this.clipBufs.get(name);

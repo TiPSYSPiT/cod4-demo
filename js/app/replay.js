@@ -4,7 +4,8 @@
  * and draws the active view (2D or 3D) on every frame. Switching views keeps all of it. */
 import { upperBound } from './match.js';
 import { ChatOverlay } from './chatOverlay.js';
-import { hitMarks } from './hitMarks.js';
+import { DamageTicker } from './damageTicker.js';
+import { damageModel } from './damage.js';
 
 const C4 = window.C4;
 const { el, clear, fmtTime, icon, jumpText } = C4.ui;
@@ -41,15 +42,16 @@ export class Replay {
     this.opts = { labels: true, lastKnown: false, trails: false, killLines: true, items: false, mapCams: false, hurt: false, grenadeKinds: new Set(['smoke', 'frag', 'flash', 'concussion', 'other']) };
     this.scope = -1;
     this.base = 0;
-    // the bar's toggles - HUD (H), Chat (T), Damage (G) - for this visit: kept over a 2D / 3D switch, a round and another demo
+    // the bar's toggles - HUD (H), Chat (T), Damage (G: Off / On / List) - for this visit: kept over a 2D / 3D switch, a round and another demo
     // (app.session, main.js), off again after a reload. The HUD button hides the view's HUD, its kill feed and the players'
     // names - a clean view over the Display and Layers switches, which keep their (remembered) values
     this.session = app.session || (app.session = {});
     this.hudHidden = !!this.session.hudHidden;
     this.chatOn = false;
+    // Damage (G): the POV player's hits listed at the view's right (damageTicker.js, the hits of damage.js); a demo without
+    // hits: off, the button disabled
     this.damageOn = false;
-    // the hits the Damage button shows (hitMarks.js): none - the button is off and disabled
-    this.hasHits = hitMarks(d).list.length > 0;
+    this.hasHits = damageModel(d).hits.length > 0;
     this.listeners = new Set();
     this.pb = new C4.Playback(t => this.frame(t));
     this.pb.active = true;
@@ -60,8 +62,9 @@ export class Replay {
     this.buildControls();
     this.buildTeamPanel();
     this.chat = new ChatOverlay(this, dom.viewport);
+    this.ticker = new DamageTicker(this, dom.viewport);
     this.setChat(!!this.session.chat, false);
-    this.setDamage(!!this.session.damage, false);
+    this.setDamage(this.session.damage === true, false);
     this.setScope(-1);
   }
 
@@ -152,11 +155,11 @@ export class Replay {
       el('span', { class: 'tog-l' }, 'X-ray: off'), el('kbd', null, 'X'));
     this.hudBtn = el('button', { type: 'button', class: 'pill tog hud-btn active', 'aria-pressed': 'true', title: 'The HUD over the view on / off (H)', onclick: () => this.setHudHidden(!this.hudHidden) },
       el('span', { class: 'tog-l' }, 'HUD'), el('kbd', null, 'H'));
-    // Chat (T): the in-game chat over the view (chatOverlay.js); Damage (G): the hits at the players hit (hitMarks.js)
+    // Chat (T): the in-game chat over the view (chatOverlay.js); Damage (G): the damage list (damageTicker.js)
     this.chatBtn = el('button', { type: 'button', class: 'pill tog chat-btn', 'aria-pressed': 'false', onclick: () => this.setChat(!this.chatOn) },
       el('span', { class: 'tog-l' }, 'Chat'), el('kbd', null, 'T'));
     this.dmgBtn = el('button', { type: 'button', class: 'pill tog dmg-btn', 'aria-pressed': 'false', onclick: () => this.setDamage(!this.damageOn) },
-      el('span', { class: 'tog-l' }, 'Damage'), el('kbd', null, 'G'));
+      el('span', { class: 'tog-l' }, 'Damage: off'), el('kbd', null, 'G'));
     this.togKey = null;
     this.timeNow = el('span', { class: 'clock-now' });
     this.timeTotal = el('small');
@@ -398,16 +401,18 @@ export class Replay {
     this.pb.invalidate();
     this.syncToggles();
   }
-  /** the hits at the players hit on / off (G) - only where the demo has hits (else the button is disabled); the choice is
-   *  kept for the visit (a demo with hits after one without starts with it on) */
+  /** Damage on / off (G): the POV player's hits listed at the view's right (damageTicker.js) - only where the demo has hits
+   *  (else the button is disabled); the choice is kept for the visit (a demo with hits after one without starts with it) */
   setDamage(on, remember = true) {
     if (remember && this.hasHits) this.session.damage = !!on;
     this.damageOn = !!on && this.hasHits;
-    const v = this.views['3d'];
-    if (v && v.setHitDamage) v.setHitDamage(this.damageOn);
+    this.ticker.setOn(this.damageOn);
     this.pb.invalidate();
     this.syncToggles();
   }
+  /** the player seen at t: the selected one, else the one the demo shows (the recording player or whom they spectate) - the
+   *  kill feed's POV and the Damage display's player */
+  povAt(t) { return this.focus != null ? this.focus : this.match.followedAt(t); }
   /** the X-ray, HUD, Chat and Damage buttons follow the state (also the Display section's X-Ray and key X) */
   syncToggles() {
     const v = this.views['3d'], on3d = !!(v && this.view === v), mode = v ? v.xrayMode : 'off';
@@ -429,13 +434,14 @@ export class Replay {
     C.classList.toggle('active', this.chatOn);
     C.setAttribute('aria-pressed', String(this.chatOn));
     C.title = 'The in-game chat over the view on / off (T)' + (this.chat && this.chat.empty ? ' - no chat in this demo' : '');
-    const D = this.dmgBtn, amounts = this.hasHits && hitMarks(this.d).amounts;
+    const D = this.dmgBtn, amounts = this.hasHits && damageModel(this.d).amounts;
     D.firstChild.textContent = this.damageOn ? 'Damage' : 'Damage: off';
     D.disabled = !this.hasHits;
     D.classList.toggle('active', this.damageOn);
     D.setAttribute('aria-pressed', String(this.damageOn));
     D.title = !this.hasHits ? 'No damage data in this demo'
-      : 'The hits at the players hit on / off (G): ' + (amounts ? 'the damage and body part (the hits the demo has no amount for: the body part)' : 'the body part hit - this demo has no damage amounts');
+      : 'The damage the POV player deals, listed at the right, on / off (G): ' + (amounts ? 'per hit the damage done and the hit location'
+        : 'per hit the hit location, estimated from the impact - this demo has no damage amounts');
   }
 
   /** the 3D view's sound, when it can play: the view shown and its sounds loaded */
@@ -834,6 +840,7 @@ export class Replay {
       { A: this.match.factionAt('A', t), B: this.match.factionAt('B', t) });
     if (this.view) this.view.draw(t);
     this.chat.update(t);
+    this.ticker.update(t);
     C4.mapStats.refresh();
     // feed: the latest entry highlighted and kept in view, the ones after the playback time dimmed - a clicked entry
     // (feedTarget) is the highlighted one from the JUMP_BEFORE_MS before it until the playback passes it
@@ -888,6 +895,7 @@ export class Replay {
     if (this.barObserver) this.barObserver.disconnect();
     this.speedMenu(false);
     if (this.chat) this.chat.destroy();
+    if (this.ticker) this.ticker.destroy();
     COMPACT.removeEventListener('change', this.onCompact);
     this.pb.stop();
     this.pb.onFrame = () => {};

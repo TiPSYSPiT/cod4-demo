@@ -13,6 +13,7 @@ import { migrateSettings } from './settings.js';
 import { demoLinkParams, checkDemoUrl, demoName, downloadDemo } from './demoUrl.js';
 import { VIEWER_KEYS, viewerSwitch } from './defaults.js';
 import { LoadTrack } from './loadSteps.js';
+import { buildDamage, needsWeapons } from './damage.js';
 import '../c4/ui/killfeed.js';           // C4.killfeed: the game's kill feed of the 3D view and of both video exports
 
 const C4 = window.C4;
@@ -118,7 +119,7 @@ const app = {
     if (sec) { setSection(sec, true, false); if (!$('sidebar').hidden) sec.scrollIntoView({ block: 'start' }); }
   },
   /** the player seen at t: the selected one, else the demo's own */
-  povAt(t) { const R = state.replay; return !R ? null : R.focus != null ? R.focus : R.match.followedAt(t); },
+  povAt(t) { const R = state.replay; return R ? R.povAt(t) : null; },
   /** from the details tabs: close the overlay and jump to JUMP_BEFORE_MS (2 s) before t */
   gotoMap(t, roundIndex) {
     showDetails(false);
@@ -262,7 +263,7 @@ function parseMainThread(buffer, loadId) {
   }, 30);
 }
 
-function finish(data, loadId) {
+async function finish(data, loadId) {
   if (loadId !== state.loadId) return;
   const T = track();
   if (T) { T.end('parse'); T.end('analyse'); }
@@ -273,6 +274,14 @@ function finish(data, loadId) {
     return fail('The demo was read, but it contains no player positions - nothing to replay. ' +
       'The demo may be damaged or recorded with an unsupported protocol (' + (data.meta.protocolLabel || 'unknown') + ').');
   }
+  // the damage (damage.js: every hit's full and effective damage, DMG, ADR - once, before anything shows it); a server
+  // that records the damage before the hit location's multiplier needs the weapon files first
+  let table = null;
+  if (needsWeapons(data) && C4.loadWeaponData) {
+    try { table = await C4.loadWeaponData(); } catch (err) { table = null; }
+    if (loadId !== state.loadId) return;
+  }
+  try { buildDamage(data, table); } catch (err) { console.error(err); }
   show(data);
 }
 
@@ -827,7 +836,7 @@ function init() {
     else if (e.code === 'KeyM' && !e.shiftKey) { e.preventDefault(); R.toggleMute(); }
     else if (e.code === 'KeyH' && !e.shiftKey) { e.preventDefault(); R.setHudHidden(!R.hudHidden); fsFlash(); }
     else if (e.code === 'KeyT' && !e.shiftKey) { e.preventDefault(); R.setChat(!R.chatOn); fsFlash(); }
-    else if (e.code === 'KeyG' && !e.shiftKey) { e.preventDefault(); if (R.hasHits) R.setDamage(!R.damageOn); fsFlash(); }
+    else if (e.code === 'KeyG' && !e.shiftKey) { e.preventDefault(); R.setDamage(!R.damageOn); fsFlash(); }
     // (− / +: by the character, the keyboard layouts put + on different keys)
     else if (e.key === '-' || e.key === '+' || e.key === '=') { e.preventDefault(); R.stepSpeed(e.key === '-' ? -1 : 1); fsFlash(); }
     else if (e.code === 'KeyI') { e.preventDefault(); R.setMark('a'); }

@@ -16,7 +16,6 @@ import { matInfo } from './matinfo.js';
  *  compiles them while it draws) the split start left a longer gap (0.73 -> 0.93 s, measured): there it stays one piece */
 let splitting = true;
 export function setTaskSplitting(on) { splitting = !!on; }
-export const taskSplitting = () => splitting;
 export const nextTask = () => (splitting ? new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }) : Promise.resolve());
 
 const C4 = window.C4;

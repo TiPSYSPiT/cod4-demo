@@ -157,6 +157,9 @@ export class ScriptModels {
     this.items = this.build(spawns || [], M.d.scriptEnts || []);
     this.meshes = new Map();                  // item -> {name, mesh}: the one shown
     this.pools = new Map();                   // item -> model name -> {name, mesh, lg, at, state}: every one made (update)
+    this.spares = new Map();                  // model name -> a mesh made ahead, hidden (warmMeshes), until an item takes it
+    this.names = new Set();                   // every model an item can show
+    for (const it of this.items) { for (const st of it.states) if (stModel(st)) this.names.add(stModel(st)); if (it.spawn && it.spawn.model) this.names.add(it.spawn.model); }
     this.tmpM = new THREE.Matrix4();
     this.tmpA = [0, 0, 0]; this.tmpB = [0, 0, 0];
     this.rounds = (M.d.rounds || []).map(r => [r.segStart, r.segEnd]);
@@ -312,7 +315,11 @@ export class ScriptModels {
         let pool = this.pools.get(it);
         if (!pool) this.pools.set(it, pool = new Map());
         entry = pool.get(st.model);
-        if (!entry) pool.set(st.model, entry = this.mesh(model, st.model));
+        if (!entry) {
+          entry = this.spares.get(st.model);
+          if (entry) this.spares.delete(st.model); else entry = this.mesh(model, st.model);
+          pool.set(st.model, entry);
+        }
         this.meshes.set(it, entry);
       }
       const mesh = entry.mesh;
@@ -344,11 +351,30 @@ export class ScriptModels {
     });
   }
 
+  /** a hidden mesh of every model an item can show that has loaded and has none yet -> true when one was made: its shaders
+   *  are compiled by the view's next warm-up (View3D.warmShaders), not in the frame that first shows it - a seek to a quarter of
+   *  FPS_368206_mp_crash_9x6H made 4 programs inside its frame, 0.4 s in Chrome (FINAL test F3 2026-12-09). The first item
+   *  that shows the model takes it (update). Only models already loaded: nothing is requested earlier than before. */
+  warmMeshes() {
+    let made = false;
+    for (const name of this.names) {
+      if (this.made && this.made.has(name)) continue;          // (a mesh of it exists: its shaders are known)
+      const model = this.library.loaded(name) || (this.props && this.props.modelFor(name));
+      if (!model) continue;
+      const e = this.mesh(model, name);
+      e.mesh.visible = false;
+      this.spares.set(name, e);
+      made = true;
+    }
+    return made;
+  }
+
   mesh(model, name) {
     const lg = objectLighting(), M = byMaterial(model);
     const mesh = new THREE.Mesh(M.geo, M.mats.map((m, k) => gridLit(m.clone(), lg, M.shadings && M.shadings[k])));
     mesh.name = 'script model ' + name;
     mesh.matrixAutoUpdate = false;
+    (this.made || (this.made = new Set())).add(name);
     if (!M.geo.boundingSphere) M.geo.computeBoundingSphere();      // (culled in every pass by its placed sphere)
     this.group.add(mesh);
     return { name, mesh, lg, at: null, state: null };
@@ -358,7 +384,7 @@ export class ScriptModels {
   counts() { return { entities: this.items.length, linked: this.linkedCount, visible: this.visible || 0 }; }
 
   dispose() {
-    for (const pool of this.pools.values()) for (const { mesh, lg } of pool.values()) {
+    for (const pool of [...this.pools.values(), this.spares]) for (const { mesh, lg } of pool.values()) {
       for (const m of mesh.material) m.dispose();
       if (lg && lg.uLgVolume && lg.uLgVolume.value) lg.uLgVolume.value.dispose();      // (objectLighting's own 3D texture)
     }
