@@ -39,6 +39,9 @@ C4.define('build', function (C4) {
     return dt.getFullYear() + pad2(dt.getMonth() + 1) + pad2(dt.getDate()) + pad2(dt.getHours()) + pad2(dt.getMinutes()) + pad2(dt.getSeconds());
   }
 
+  /** the kind of file (parser/demo.js summary.recording) - a demo with a protocol record does not say whether a server or a
+   *  client wrote it; the 64-bit CoD4X client's recordings have none (docs/x64-demo-analysis.md) */
+  const RECORDING_LABELS = { 'protocol-record': 'CoD4X demo (protocol record)', 'client-legacy-start': '64-bit CoD4X client recording', stock: 'Stock CoD4 demo' };
   function protocolLabel(p) {
     if (p === 1) return 'Stock CoD4';
     if (p <= 17) return 'CoD4X ' + p + ' (legacy position encoding)';
@@ -67,7 +70,9 @@ C4.define('build', function (C4) {
     }
     if (col.firstTime === null) {
       if (fatal) throw fatal;
-      throw new C4.demo.DemoError('The demo contains no readable snapshot.');
+      // (the parser's first finding says why - e.g. a gamestate it does not know)
+      const why = col.issues.find(i => /gamestate/i.test(i.text)) || col.issues[0];
+      throw new C4.demo.DemoError('The demo contains no readable snapshot.' + (why ? ' ' + why.text : ''));
     }
     return build(col, summary, fatal, fileInfo || {});
   }
@@ -722,6 +727,9 @@ C4.define('build', function (C4) {
       protocolLabel: protocolLabel(summary ? summary.protocol : col.protocol),
       cleanEnd: summary ? summary.cleanEnd : false, truncated: summary ? summary.truncated : true, damaged,
       stats: summary ? summary.stats : null,
+      recording: summary ? summary.recording : null, recordingLabel: summary ? RECORDING_LABELS[summary.recording] || null : null,
+      // (snapshots per second of the server's time: the server's sv_fps and the client's snaps - 20 to 125)
+      snapshotRate: summary && summary.stats && col.firstTime != null && col.lastTime > col.firstTime ? Math.round(summary.stats.snapshots / ((col.lastTime - col.firstTime) / 1000)) : null,
       map: mapRaw, mapKey: N.mapKey(mapRaw), mapDisplay: N.mapDisplay(mapRaw),
       gametype: serverinfo.g_gametype || '', gametypeDisplay: N.gametypeDisplay(serverinfo.g_gametype),
       fsGame, mod: fsGame.replace(/^mods\//, ''),

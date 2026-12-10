@@ -252,7 +252,7 @@ export class Replay {
     this.pb.setRange(range[0], range[1]);
     if (i >= 0 || this.pb.t < range[0] || this.pb.t > range[1]) this.pb.seek(range[0]);
     // timeline: the rounds as segments (underlined in the winner's colour once over), kills as ticks
-    // (the blue team's above the bar, the red team's below), bomb plants / defuses, halftimes
+    // (the blue team's above the bar, the red team's below), bomb plants / defuses, halftimes, Promod timeouts
     const markers = [], app = this.app;
     d.rounds.forEach((r, k) => {
       if (i >= 0 && k !== i) return;
@@ -263,6 +263,7 @@ export class Replay {
     for (const e of d.events) {
       if (e.type === 'bomb_planted') markers.push({ t: e.t, kind: 'bomb' });
       if (e.type === 'bomb_defused') markers.push({ t: e.t, kind: 'defuse' });
+      if (e.type === 'timeout') markers.push({ t: e.t, kind: 'timeout' });
     }
     if (i < 0) for (const t of d.halftimes || []) markers.push({ t: t.t != null ? t.t : t, kind: 'half' });
     this.timeline.set(range, markers, { skips: this.pb.skips, base: this.base, marks: this.timelineMarks(range) });

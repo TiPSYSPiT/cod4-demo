@@ -13,6 +13,13 @@
  * Damaged data in the middle of a file (an invalid record) does not end the reading: the reader
  * searches the next position where valid records follow again (resync, same rules as parser.py),
  * reports the skipped bytes and goes on. Only a record cut off at the end counts as truncated.
+ *
+ * Client recordings without a protocol record (the 64-bit CoD4X client, demos/x64 - docs/x64-demo-analysis.md): the
+ * client wrote the start as for a legacy server (cod4x-client CL_Record_f: the protocol record only for a CoD4X server;
+ * MSG_WriteOriginFloat: the 16-bit origins of protocol 6) although the server is CoD4X 21: no protocol record, the
+ * gamestate in CoD4X form with an svc_acdata (op 12 and one byte) before the configstrings, the baselines' origins in the
+ * legacy form - the snapshots, the server's own messages, in protocol 21. Recognised by a first message whose gamestate
+ * starts with svc_acdata (clientLegacyStart); the summary's `recording` says which kind of file it was.
  */
 C4.define('demo', function (C4) {
   'use strict';
@@ -21,10 +28,11 @@ C4.define('demo', function (C4) {
 
   const REC_MESSAGE = 0, REC_ARCHIVE = 1, REC_PROTOCOL = 2, REC_RELIABLE = 3;
   const SVC_NOP = 0, SVC_GAMESTATE = 1, SVC_CONFIGSTRING = 2, SVC_BASELINE = 3,
-    SVC_SERVERCOMMAND = 4, SVC_DOWNLOAD = 5, SVC_SNAPSHOT = 6, SVC_EOF = 7, SVC_CONFIGCLIENT = 11;
+    SVC_SERVERCOMMAND = 4, SVC_DOWNLOAD = 5, SVC_SNAPSHOT = 6, SVC_EOF = 7, SVC_CONFIGCLIENT = 11, SVC_ACDATA = 12;
   const SVC_NAMES = ['nop', 'gamestate', 'configstring', 'baseline', 'serverCommand', 'download',
     'snapshot', 'EOF', 'steamcommands', 'statscommands', 'configdata', 'configclient', 'acdata'];
   const PROTOCOL_STOCK = 1;
+  const PROTOCOL_COD4X = 21;            // the netcode of a client recording without a protocol record
   const MAX_MSGLEN = 0x20000;
   // resync: message records of a valid chain, largest sequence step inside it
   const RESYNC_MESSAGES = 3, RESYNC_MAX_SEQ_STEP = 64;
@@ -51,6 +59,9 @@ C4.define('demo', function (C4) {
       gamestates: 0, configClients: 0, issues: 0, damagedParts: 0, bytesSkipped: 0 };
     const st = { protocol: PROTOCOL_STOCK, serverTime: 0, serverConfigSeq: null, commandSeq: null };
     let decoder = new DeltaDecoder(PROTOCOL_STOCK);
+    // a client recording without a protocol record (top of file): CoD4X 21, the baselines' origins legacy
+    const clientLegacy = clientLegacyStart();
+    if (clientLegacy) { st.protocol = PROTOCOL_COD4X; decoder = new DeltaDecoder(PROTOCOL_COD4X); }
     let cleanEnd = false, truncated = false;
     const damaged = [];             // {offset, bytesSkipped} of damaged parts in the middle of the file
     // snapshots dropped since the last decoded one: a damage often starts inside the message before
@@ -141,7 +152,21 @@ C4.define('demo', function (C4) {
       }
     }
     if (onProgress) onProgress(1);
-    return { protocol: st.protocol, cleanEnd, truncated, damaged, stats, errors: decoder.errorLog.slice() };
+    const recording = clientLegacy ? 'client-legacy-start' : bytes[0] === REC_PROTOCOL ? 'protocol-record' : 'stock';
+    return { protocol: st.protocol, recording, cleanEnd, truncated, damaged, stats, errors: decoder.errorLog.slice() };
+
+    /* The file starts with a message record (no protocol record) whose gamestate's first operation after the command
+     * sequence is svc_acdata: a client recording that wrote its start as for a legacy server (top of file). A stock
+     * demo's gamestate starts with svc_configstring or svc_baseline. */
+    function clientLegacyStart() {
+      if (bytes[0] !== REC_MESSAGE) return false;
+      const length = dv.getInt32(5, true);
+      if (length <= 8 || length > MAX_MSGLEN || 9 + length > size) return false;
+      const m = new Msg(C4.huffman.decompress(bytes, 13, length - 4, MAX_MSGLEN));
+      if (m.readByte() !== SVC_GAMESTATE) return false;
+      m.readLong();
+      return m.readByte() === SVC_ACDATA && !m.overflowed;
+    }
 
     /* First offset >= from where valid records follow again: a message record starting a chain of
      * RESYNC_MESSAGES message records (archive / reliable records in between) with plausible
@@ -274,14 +299,22 @@ C4.define('demo', function (C4) {
             }
           }
           if (configstrings.has(12)) decoder.setMapCenter(configstrings.get(12));
+        } else if (op === SVC_ACDATA && cod4x) {
+          m.readByte();                 // (a client recording's anti-cheat byte: top of file)
         } else if (op === SVC_BASELINE) {
+          // (a client recording without a protocol record: the baselines' origins in the legacy form - top of file)
+          const keep = decoder.legacyOrigins;
+          if (clientLegacy) decoder.legacyOrigins = true;
           decoder.readBaseline(m);
+          decoder.legacyOrigins = keep;
         } else if (op === SVC_CONFIGCLIENT && cod4x) {
           const cn = m.readByte();
           const name = m.readString();
           const clantag = m.readString();
           if (cn < 64) clients.set(cn, { name, clantag });
         } else {
+          // (a gamestate the reader does not know: named, so that the message says why the demo cannot be read)
+          issue(offset, seq, 'Unknown gamestate operation ' + (SVC_NAMES[op] ? SVC_NAMES[op] + ' (' + op + ')' : op) + ' at byte ' + (m.readcount - 1) + ': the gamestate (configstrings, baselines) could not be read.');
           m.overflowed = true;
           break;
         }
@@ -295,5 +328,5 @@ C4.define('demo', function (C4) {
     }
   }
 
-  C4.demo = { parseDemo, DemoError, PROTOCOL_STOCK };
+  C4.demo = { parseDemo, DemoError, PROTOCOL_STOCK, PROTOCOL_COD4X };
 });

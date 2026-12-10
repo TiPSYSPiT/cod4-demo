@@ -123,6 +123,7 @@
       card('Mode', m.gametypeDisplay || na('no game type'), m.gametype),
       card('Ruleset', ruleset, m.promodVersion || null),
       card('Protocol', m.protocolLabel, m.gameVersion ? m.gameVersion.split(' ')[0] : null),
+      card('Recording', m.recordingLabel || na('unknown'), m.snapshotRate ? m.snapshotRate + ' snapshots per second' : null),
       card('Server name', m.hostname ? coloured(m.hostname) : na('no sv_hostname in the serverinfo'), m.serverVersion || null),
       card('Demo POV', m.povClient != null ? app.playerNode(m.povClient) : na('no recording client number'), m.povClient != null ? 'client ' + m.povClient : null),
       card('Length', fmtTime(m.durationMs), (m.stats ? m.stats.snapshots.toLocaleString('en') + ' snapshots' : '')),

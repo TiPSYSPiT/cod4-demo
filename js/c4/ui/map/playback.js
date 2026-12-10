@@ -72,7 +72,8 @@
     const cs = getComputedStyle(document.documentElement), v = (k, d) => cs.getPropertyValue(k).trim() || d;
     return { track: v('--tl-track', '#1f1f23'), seg: v('--tl-seg', '#2c2c31'), done: v('--tl-done', '#45454c'), live: v('--tl-live', '#5a5a62'),
       head: v('--tl-head', '#ffffff'), halo: v('--tl-halo', 'rgba(255,255,255,.18)'), bomb: v('--accent', '#ff8a1f'), defuse: v('--tl-defuse', '#5dd39e'),
-      half: v('--muted', '#8d8d95'), sel: v('--tl-sel', 'rgba(255,255,255,.85)'), band: v('--tl-defuse', '#5dd39e') };
+      half: v('--muted', '#8d8d95'), sel: v('--tl-sel', 'rgba(255,255,255,.85)'), band: v('--tl-defuse', '#5dd39e'),
+      timeout: v('--tl-timeout', '#7fb2ff') };
   }
   const PAD = 9;                   // room for the head at both ends of the bar (draw and pointer agree)
   const MARK_GAP = 6;              // the least space between two labels (px)
@@ -80,7 +81,8 @@
   const MARK_LOSS = 0.2;
 
   class Timeline {
-    /** markers: [{t, kind: 'seg' (t..t1, end: decided, color: winner) | 'kill' (color, up) | 'bomb' | 'defuse' | 'half'}] */
+    /** markers: [{t, kind: 'seg' (t..t1, end: decided, color: winner) | 'kill' (color, up) | 'bomb' | 'defuse' | 'half' |
+     *  'timeout' (a Promod timeout called: a pause sign)}] */
     constructor(container, onSeek) {
       this.box = container;
       this.canvas = document.createElement('canvas');
@@ -326,13 +328,14 @@
         if (xa != null) bracket(xa, 1);
         if (xb != null) bracket(xb, -1);
       }
-      // kills as ticks (above / below the bar), future ones faint; halftimes; bomb plants and defuses
+      // kills as ticks (above / below the bar), future ones faint; halftimes; bomb plants and defuses; Promod timeouts
       for (const m of this.markers) {
         if (m.kind === 'seg' || m.t < a || m.t > b) continue;
         const x = X(m.t);
         g.globalAlpha = m.t > now ? 0.3 : 1;
         if (m.kind === 'kill') pill(x - 1, x + 1, m.up ? mid - 13 : mid + 7, 6, m.color);
         else if (m.kind === 'half') { g.globalAlpha = 1; g.fillStyle = P.half; g.fillRect(Math.round(x) - 0.5, mid - 8, 1, 16); }
+        else if (m.kind === 'timeout') { g.globalAlpha = m.t > now ? 0.55 : 1; g.fillStyle = P.timeout; g.fillRect(Math.round(x) - 3, mid - 6, 2, 12); g.fillRect(Math.round(x) + 1, mid - 6, 2, 12); }
         else { g.globalAlpha = m.t > now ? 0.55 : 1; pill(x - 3, x + 3, mid - 5, 10, m.kind === 'defuse' ? P.defuse : P.bomb); }
       }
       g.globalAlpha = 1;
