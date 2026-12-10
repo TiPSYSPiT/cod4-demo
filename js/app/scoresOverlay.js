@@ -145,6 +145,9 @@ export class ScoresOverlay {
     if (on === this.shown) return;
     this.shown = on;
     this.canvas.hidden = !on;
+    // (the game's chat moves up while the scoreboard shows - cg_hudChatIntermissionPosition, chatOverlay.js)
+    this.R.scoresShown = on;
+    this.R.pb.invalidate();
     if (on) this.frame();
     else if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
   }

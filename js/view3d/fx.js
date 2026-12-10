@@ -32,6 +32,7 @@ import { DLIGHTS, DL_MAX, objectLighting, setObjectLighting, gridLit } from './l
 import { WorldTracer } from './trace.js';
 import { HitBoxes, modelsAt } from './hitboxes.js';
 import { fetchJSON } from './data.js';
+import { devParam } from '../app/urlParams.js';
 
 /** a pause for the page's other work between slices of a long job: a message to itself (a chain of setTimeout(0) is clamped to
  *  >= 4 ms a pause by the browser: every shot traced after 5.1 s instead of 2.9 s with the message) */
@@ -220,7 +221,7 @@ const CLIENT_LAG = 50;
 // ?shots=server: a traced shot of a shooter the server reports a flesh hit for (within 100 ms) ends at
 // that hit - no wall impacts behind the victim. Not what the game's client draws (it guesses the spread
 // with another seed than the server, so its traced bullets can pass the victim); off by default.
-const SERVER_SHOTS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('shots') === 'server';
+const SERVER_SHOTS = devParam('shots') === 'server';
 const SERVER_HIT_MS = 100;
 
 /** the recorder's player state of the client's frame (the snapshot at t) when it is client cl's

@@ -8,7 +8,7 @@
        Deploy; tools/audit/site_audit.py checks them); blob: = the workers (the parser's, the GIF encoder's and
        the texture decoder's are all built from a Blob - no worker file is loaded), the images the texture decoder hands
        over (img-src); data: = the select's arrow in css/styles.css. No media element is used. The CDN alternative of
-       the import map would also need that host in script-src. connect-src https: = a demo link (?demoUrl=, js/app/demoUrl.js)
+       the import map would also need that host in script-src. connect-src https: = a demo link (?d=, js/app/demoUrl.js)
        downloads its .dm_1 from any https:// host; with an allowlist in DEMO_URL_CONFIG, name the same hosts here. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-WmguXa03jSzc5w8KJU7wEsYNZFry5t6tTbXjGN0U2lU=' 'sha256-Mne3CI18ZSns61UE2acmcxBJb8wPiixDKJMLGynStww='; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>CoD4 Demo Viewer</title>

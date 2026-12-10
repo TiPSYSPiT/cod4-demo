@@ -27,8 +27,12 @@
     ' that can be measured on his health - the values are as the server recorded them; some servers record the damage before the mod\'s bullet scaling (x 1.4)' +
     (sc.killMedian == null ? '' : '. His kills: a median of ' + sc.killMedian + ' recorded damage on the victim - ' +
       (sc.killMedian <= 85 ? 'it suggests the damage before the scaling (about 71 = 100 / 1.4)' : sc.killMedian >= 95 ? 'consistent with the damage done (about 100)' : 'no clear sign either way'));
-  /** the ≈ of a player's DMG / ADR: the scale not verifiable (app/damage.js damageUnverified) */
-  const dmgMark = (p, sc) => (p.damageUnverified ? approx(unverifiedNote(sc)) : null);
+  /** the ≈ of a player's DMG / ADR: the scale not verifiable (app/damage.js damageUnverified), kills the demo has no amount
+   *  for counted with the victim's health left (damageApprox: grenades, C4, claymores, launchers, cars, the knife, impacts) */
+  const approxNote = p => p.damageApprox + (p.damageApprox === 1 ? ' kill' : ' kills') + ' by an explosive, the knife or an impact counted with the victim\'s' +
+    ' health left (estimated: the demo records damage for bullets only)';
+  const dmgMark = (p, sc) => (p.damageUnverified || p.damageApprox
+    ? approx([p.damageUnverified ? unverifiedNote(sc) : null, p.damageApprox ? approxNote(p) : null].filter(Boolean).join(' · ')) : null);
 
   /** team totals as numbers (shared by the table and the JSON download) */
   function teamTotals(rows) {

@@ -25,7 +25,7 @@ export class View2D {
     // controls hint fades after a few seconds (infoHint.js)
     this.info = new InfoHint(this.stage);
     this.hint = this.info.box;
-    this.ctrlHint = el('div', { class: 'cam-hint' }, 'Wheel: zoom · drag: pan · double-click: reset · Q / E: rotate');
+    this.ctrlHint = el('div', { class: 'cam-hint' }, 'Wheel: zoom · drag: pan (the free camera) · double-click: reset · Q / E: rotate · C: camera');
     this.renderer = new C4.MapRenderer(this.stage, M.rect);
     this.renderer.setRotation(this.loadRotation());
     this.renderer.onChange = () => replay.invalidate();
@@ -35,6 +35,15 @@ export class View2D {
       this.updateBombTitle();
     });
     this.renderer.canvas.addEventListener('mouseleave', () => { this.mouse = null; this.updateBombTitle(); });
+    // the camera (the bar's Cam button, C - replay.js camMode): POV and Follow keep a player in the map's centre (centre); dragging
+    // the map (mouse or one finger) is the free camera - the mode becomes Free. Zooming keeps the mode (around the player)
+    const c = this.renderer.canvas;
+    c.addEventListener('pointerdown', e => { this.dragFrom = e.isPrimary ? [e.clientX, e.clientY] : null; });
+    c.addEventListener('pointermove', e => {
+      if (!this.dragFrom || !e.buttons || replay.camMode === 'free') return;
+      if (Math.hypot(e.clientX - this.dragFrom[0], e.clientY - this.dragFrom[1]) > 4) { this.dragFrom = null; replay.setCamMode('free', true); }
+    });
+    c.addEventListener('pointerup', () => { this.dragFrom = null; });
     // heatmap: data points per category, raster layer, options panel
     this.heatPts = {};
     this.heatLayer = new C4.HeatLayer(M.rect);
@@ -86,10 +95,25 @@ export class View2D {
   }
 
   /* ---------- one frame ---------- */
+  /** the camera's player in the map's centre: POV - the demo's own view (the recording player or whom they follow); Follow -
+   *  the selected player (none selected: the POV's); Free - the map where the viewer put it */
+  centre(t) {
+    const mode = this.R.camMode;
+    if (mode !== 'fp' && mode !== 'follow') return;
+    const cl = mode === 'follow' && this.R.focus != null ? this.R.focus : this.M.followedAt(t);
+    const s = cl != null ? this.M.sampleAt(cl, t) : null;
+    if (!s) return;
+    const R = this.renderer, [x, y] = R.pt(s.x, s.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    R.pan.x += R.w / 2 - x;
+    R.pan.y += R.h / 2 - y;
+  }
+
   draw(t) {
     const R = this.renderer, M = this.M, d = M.d, RP = this.R, o = RP.opts;
     if (!this.exporting) RP.countFrame(RP.pb.now != null ? RP.pb.now : performance.now(), RP.pb.ticks, '2d');   // (the FPS counter)
     const ep = M.epochStart(t);
+    this.centre(t);
     R.begin();
     R.drawBackground();
     const heatInfo = this.drawHeat(t);

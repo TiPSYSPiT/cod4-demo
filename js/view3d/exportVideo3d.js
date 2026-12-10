@@ -192,7 +192,7 @@ function close() {
 /** the camera the export uses: the view's mode and player */
 function cameraText() {
   const v = D.view, mode = v.cams.mode, M = v.M;
-  const names = { orbit: 'Orbit', free: 'Free', follow: 'Follow', fp: 'First person' };
+  const names = { free: 'Free', follow: 'Follow', fp: 'POV' };
   let s = names[mode] || mode;
   if (mode === 'follow' || mode === 'fp') {
     const cl = v.R.focus != null ? v.R.focus : M.followedAt(v.R.pb.t);
@@ -394,7 +394,6 @@ function leaveExport(view, s) {
   if (view.fovAfterExport != null) { view.applyGraphics('fov', view.fovAfterExport); view.fovAfterExport = null; }
   cams.orbit.target.copy(s.target);
   cams.yaw = s.yaw; cams.pitch = s.pitch; cams.followLast = s.followLast;
-  if (cams.mode === 'orbit') cams.orbit.update();
   view.resize();
   R.hover = s.hover;
   R.pb.active = s.active;

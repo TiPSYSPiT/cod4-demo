@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { CharacterLibrary, Character, AnimationLibrary } from './characters.js';
 import { loadTexture } from './mapLoader.js';
 import { frameDrawn } from './textures.js';
+import { devHost } from '../app/urlParams.js';
 
 /* the game's character scripts (common_mp.ff character/character_mp_*.gsc: setModel + attach) - the bodies of the SAS carry
  * their head; tools/audit/model_audit.py lists them from the scripts themselves */
@@ -34,7 +35,7 @@ const SLOT_W = 340, SLOT_H = 540, VIEW_TOP = 40, VIEW_H = 300;
 
 /** open the turntable over the page; resolves when it is shown */
 export async function openTurntable() {
-  const q = new URLSearchParams(location.search);
+  const q = devHost() ? new URLSearchParams(location.search) : new URLSearchParams();      // (a development host only: urlParams.js)
   const tex = new Map();
   const texture = file => {
     if (!file) return null;
@@ -59,7 +60,7 @@ export async function openTurntable() {
   };
   if (q.get('body')) addCombo(q.get('body'), q.get('head'), 'url');
   for (const [b, h] of SCRIPT_COMBOS) addCombo(b, h, 'script');
-  // the demo's own (actors.js modelsAt: the body and its head) - a demo loaded later (?demo=) adds them when it is there
+  // the demo's own (actors.js modelsAt: the body and its head) - a demo loaded later (?d=) adds them when it is there
   let demoData = null;
   const addDemo = d => {
     demoData = d;

@@ -22,7 +22,8 @@ import { isPromod } from './viewmodel.js';
 import { configStrings, loadHudText } from './hudtext.js';
 import { fetchJSONOnce } from './data.js';
 import { loadImage } from '../app/retry.js';
-import { DVARS, PING_HOLD_MS, MENU, COLORS, CLIENT, OVERHEAD, OVERLAYS, READY_UP, CHAT, FOLLOW, hudLayout } from './hudConfig.js';
+import { DVARS, PING_HOLD_MS, MENU, COLORS, CLIENT, OVERHEAD, OVERLAYS, READY_UP, FOLLOW, hudLayout } from './hudConfig.js';
+import { chatLines, drawChat } from './gameChat.js';
 import { AmmoBook } from './ammo.js';
 
 const BASE = 'maps3d/';
@@ -307,86 +308,11 @@ export class GameHud {
     }
   }
 
-  /** the chat's lines (CG_AddToTeamChat): each message localized, without the escape character 25, cut at 53 characters at the last
-   *  space - a cut line goes on in the last colour -> [{t, text}] in order */
-  chatLines() {
-    if (this._chat) return this._chat;
-    const T = this.txt, out = [];
-    for (const [t, raw] of this.M.d.psHud.chat || []) {
-      const str = T.translate(raw).replace(/\x19/g, '');
-      let line = '', len = 0, lastColor = '7', lastSpace = -1, i = 0;
-      while (i < str.length) {
-        if (len > CHAT.lineChars) {
-          let rest = '';
-          if (lastSpace >= 0) { rest = line.slice(lastSpace + 1); line = line.slice(0, lastSpace); }
-          out.push({ t, text: line });
-          line = '^' + lastColor + rest; len = rest.replace(/\^[0-9]/g, '').length; lastSpace = -1;
-          continue;
-        }
-        if (str[i] === '^' && i + 1 < str.length && str[i + 1] !== '^' && /[0-9]/.test(str[i + 1])) { lastColor = str[i + 1]; line += str.slice(i, i + 2); i += 2; continue; }
-        if (str[i] === ' ') lastSpace = line.length;
-        line += str[i++]; len++;
-      }
-      out.push({ t, text: line });
-    }
-    return (this._chat = out);
-  }
-  /** CG_DrawChatMessages: the last cg_chatHeight lines over cg_hudChatPosition, the newest lowest, each on its colour bar */
+  /** CG_DrawChatMessages (gameChat.js - also the Chat button's "CoD4 original" over the page's views): the chat's lines over
+   *  cg_hudChatPosition, the newest lowest - here only in a video export (chatShown) */
   drawChat(S) {
-    const lines = this.chatLines();
-    if (!lines.length) return;
-    const P = S.P, g = S.g, fontHeight = P.H <= 768 ? 16 : 10, fontWidth = P.W <= 768 ? 12 : 8, scale = fontHeight / 48;
-    // (^8 / ^9: the recorder's team's colour and the other's - CL_LookupColor, as the kill feed)
-    const teams = this.feed.teamColors((this.M.player(this.pov) || {}).team, S.t);
-    let n = lower(lines.map(l => l.t), S.t) + 1;
-    if (n <= 0) return;
-    const first = Math.max(0, n - CHAT.height);
-    for (let i = n - 1; i >= first; i--) {
-      const L = lines[i], left = CHAT.time - (S.t - L.t);
-      if (left <= 0) break;
-      const a = left <= CHAT.fade ? left / CHAT.fade : 1;
-      const y = CHAT.y - (n - i) * fontHeight;
-      // the bar: the line's first colour (a ^ code at its start), x 0.25, 0.6 alpha - on hudcolorbar's own alpha
-      const m = /^\^([0-9])/.exec(L.text), base = m ? this.codeColor(m[1], teams) : [1, 1, 1];
-      const w = this.textWidth(S, L.text, scale) + fontWidth * 3;
-      const bx = P.x(0, 1), by = P.y(y, 1);
-      g.save(); g.globalAlpha = clamp01(a * 0.6);
-      g.drawImage(this.tintedBar(base.map(c => c * 0.25)), bx, by, P.w(w, 1), P.h(fontHeight, 1));
-      g.restore();
-      this.text(S, L.text, CHAT.x, y + fontHeight - 1, 1, 1, scale, WHITE, a, 3, 0, teams);
-    }
-  }
-  /** a colour code's colour (CL_LookupColor: g_color_table; ^8 / ^9 the team colours) */
-  codeColor(c, teams = NO_TEAMS) {
-    const T = [[0, 0, 0], [1, 0.36, 0.36], [0, 1, 0], [1, 1, 0], [0, 0, 1], [0, 1, 1], [1, 0.36, 1], [1, 1, 1]];
-    const n = Number(c);
-    return n >= 8 ? teams[n - 8] || [1, 1, 1] : T[n] || [1, 1, 1];
-  }
-  /** hudcolorbar (32 x 8: white at 0.6 alpha, fading out over its last 5 columns) - drawn once */
-  colorBar() {
-    if (this._bar) return this._bar;
-    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(32, 8) : Object.assign(document.createElement('canvas'), { width: 32, height: 8 });
-    const g = c.getContext('2d'), alphas = [0.6, 0.4, 0.333, 0.267, 0.133, 0.067];
-    for (let x = 0; x < 32; x++) { g.fillStyle = 'rgba(255,255,255,' + (x < 27 ? 0.6 : alphas[x - 26]) + ')'; g.fillRect(x, 0, 1, 8); }
-    c.hudStatic = true;
-    return (this._bar = c);
-  }
-  /** the bar in a colour (a finished copy per colour) */
-  tintedBar(color) {
-    const key = color.map(v => v.toFixed(3)).join(','), m = this._bars || (this._bars = new Map());
-    let c = m.get(key);
-    if (!c) {
-      const src = this.colorBar();
-      c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(32, 8) : Object.assign(document.createElement('canvas'), { width: 32, height: 8 });
-      const g = c.getContext('2d');
-      g.drawImage(src, 0, 0);
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = 'rgb(' + color.map(v => Math.round(clamp01(v) * 255)).join(',') + ')';
-      g.fillRect(0, 0, 32, 8);
-      c.hudStatic = true;
-      m.set(key, c);
-    }
-    return c;
+    if (!this._chat) { this._chat = chatLines(this.M.d.psHud.chat, this.txt); this._chatT = this._chat.map(l => l.t); }
+    drawChat(S.g, S.P, S.t, this._chat, this._chatT, this.txt, this.feed.teamColors((this.M.player(this.pov) || {}).team, S.t));
   }
 
   /** CG_DrawFollow: "Following" (CGAME_FOLLOWING) and the watched player's name, centred at the top */

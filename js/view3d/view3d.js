@@ -7,7 +7,7 @@ import { onTextureLoaded, frameDrawn, textureCounts, imagesWaiting, setTextureUp
 import { loadDataManifest } from './data.js';
 import { Actors, EYE, stanceOf, forward } from './actors.js';
 import { Effects } from './effects.js';
-import { Cameras, MODES } from './cameras.js';
+import { Cameras } from './cameras.js';
 import { AuditView } from './audit.js';
 import { CharacterLibrary, AnimationLibrary } from './characters.js';
 import { SUN, PROBES, setSpecular, setSpecularLights, installGameFog } from './lighting.js';
@@ -30,6 +30,7 @@ import { ScrPlace } from './scrPlace.js';
 import { HudFrame } from './hudFrame.js';
 import { InfoHint, fadeHint, holdHint, dropHint } from '../app/infoHint.js';
 import { PanelBlur } from './panelBlur.js';
+import { devParam } from '../app/urlParams.js';
 
 const C4 = window.C4;
 const { el, icon, switchRow, selectRow } = C4.ui;
@@ -54,8 +55,7 @@ function mapTexture(file) {
   }
   return texCache.get(file);
 }
-const MODE_HELP = { orbit: 'Left drag: rotate · right drag: pan · wheel: zoom · click a player: select',
-  free: 'Drag: look · W A S D: move · R / F: up / down · Shift: fast · wheel: speed',
+const MODE_HELP = { free: 'Drag: look · W A S D: move · R / F: up / down · Shift: fast · wheel: speed',
   follow: 'Follows the selected player · drag: turn around them · wheel: distance',
   fp: 'Eyes of the selected player (their real view angles)' };
 const stored = key => { try { return localStorage.getItem(key); } catch (err) { return null; } };
@@ -65,7 +65,7 @@ const K = DISPLAY_KEYS, DISPLAY = DEFAULTS.display;
 const BOB_MAX = 8;                               // bg_bobMax
 
 /* ---------- the map's files, asked for at once - and ahead of the view ---------- */
-const soundOff = () => new URLSearchParams(location.search).get('sound') === 'off';
+const soundOff = () => devParam('sound') === 'off';
 /** Everything of map `name` (an exported map: resolveMap) that needs neither the renderer nor the demo, asked for together:
  *  the map's own files (mapLoader.js fetchMapFiles), its sounds and its effects - these two were asked for only after the
  *  whole map was there. gfx: graphics(). -> {name, key (the options the files depend on), map, sound, fx} */
@@ -130,7 +130,7 @@ export class View3D {
     // (three.js reads every new shader program's link status and logs at its first use: a call that waits for the graphics
     // process - which compiles the program's Direct3D shaders only at its first draw - and stopped the first frames of a map
     // for 0.5 - 1.2 s. The project's shaders compile; the check stays on for ?debug)
-    this.renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
+    this.renderer.debug.checkShaderErrors = devParam('debug') != null;
     setTaskSplitting(this.renderer.extensions.has('KHR_parallel_shader_compile'));   // (mapLoader.js nextTask: why)
     // the page's pixels per CSS pixel (the HUD canvas, and the 3D picture at Render scale 100 %); the 3D picture's own:
     // times the render scale (applyGraphics 'scale')
@@ -249,9 +249,8 @@ export class View3D {
     this.setHud(displaySwitch('hud'));
     // the start: the camera of defaults.js (POV: first person without a selected player - the demo's own view, the
     // recorder's eyes or the player they followed then); the viewer's own choice wins
-    let mode = null;
-    try { const v = localStorage.getItem(CAM_KEY); if (MODES.some(m => m[0] === v)) mode = v; } catch (err) { /* default */ }
-    this.setMode(this.startMode(mode));
+    // (the camera of both views: the Replay's - the bar's Cam button, C; replay.js startCam)
+    this.setMode(this.R.camMode);
     // the players: the character models by default (their cost is in the noise of the map's: docs/validation.md),
     // the capsules when chosen
     this.setPlayersMode(stored(K.players) || DISPLAY.players);
@@ -275,7 +274,7 @@ export class View3D {
     });
     this.offFocus = replay.on(what => { if (what === 'focus') this.syncPlayerSelect(); });
     // ?matinfo=1: the material and textures of the surface under the pointer (matinfo.js)
-    if (new URLSearchParams(location.search).get('matinfo')) this.matInfo = new MatInfo(this, this.renderer.domElement, () => [this.scene]);
+    if (devParam('matinfo')) this.matInfo = new MatInfo(this, this.renderer.domElement, () => [this.scene]);
     // (the view's own hints have a blurred backdrop too: panelBlur.js)
     this.panelBlur.hints = [this.info.box, this.playerNotice, this.soundHint].filter(Boolean);
     this.panelBlur.warm();
@@ -374,7 +373,7 @@ export class View3D {
         this.worldWeapons.lodBias = this.promodClient ? PROMOD_LOD_BIAS : 0;
         this.scene.add(this.worldWeapons.group);
         // ?audit=1: the assets coloured by the audit's status (audit.js, tools/audit/asset_audit.py)
-        if (new URLSearchParams(location.search).get('audit')) {
+        if (devParam('audit')) {
           AuditView.load('maps3d/' + name + '/').then(a => {
             if (!a || this.world !== w) return;
             this.audit = a;
@@ -464,10 +463,11 @@ export class View3D {
     const b = M.bbox;
     if (b) this.cams.frame({ mins: [b.minX, b.minY, M.zRange[0]], maxs: [b.maxX, b.maxY, M.zRange[1]] });
     // deep link ?cam=x,y,z,yaw,pitch: a free camera there (yaw / pitch in degrees)
-    const cam = (new URLSearchParams(location.search).get('cam') || '').split(',').map(Number);
+    const cam = (devParam('cam') || '').split(',').map(Number);
     if (cam.length === 5 && cam.every(Number.isFinite)) {
       this.cams.place(...cam);
-      if (this.modeSel) this.modeSel.value = 'free';
+      this.R.camMode = 'free';
+      this.R.syncToggles();
       this.camHint.textContent = MODE_HELP.free;
       fadeHint(this.camHint);
     }
@@ -637,8 +637,6 @@ export class View3D {
 
   /* ---------- options: the Camera, Display and Graphics popovers of the rail (main.js: panels) ---------- */
   buildToolbar() {
-    const SHORT = { orbit: 'Orbit', free: 'Free', follow: 'Follow', fp: '1st P.' };
-    this.modeSel = C4.ui.segmented(MODES.map(([k, label]) => [k, SHORT[k] || label, label]), v => this.setMode(v, true));
     const playerSel = el('select', { onchange: e => { const v = e.target.value; if (v === '') { if (this.R.focus != null) this.R.setFocus(this.R.focus); } else if (Number(v) !== this.R.focus) this.R.setFocus(Number(v)); } });
     this.playerSel = playerSel;
     this.fillPlayerSelect();
@@ -702,11 +700,11 @@ export class View3D {
     }
     const resetBtn = () => el('button', { class: 'tb wide', title: 'All Display, Sound and Graphics options and the field of view back to their defaults and the camera back to POV (forgets your choices)', onclick: () => this.resetDefaults() }, icon('reset', 's'), 'Reset to defaults');
     this.panels = [
-      { key: 'camera', title: 'Camera', hint: 'C cycles', icon: 'camera', node: el('div', { class: 'pop-body' },
-        el('div', { class: 'grp' }, this.modeSel,
+      { key: 'camera', title: 'Camera', hint: 'Cam button / C', icon: 'camera', node: el('div', { class: 'pop-body' },
+        el('div', { class: 'grp' },
           selectRow('Player', playerSel, 'Selected player (follow / first person); also click a player in the view or the team panel'),
           ...camRows,
-          el('button', { class: 'tb wide', title: 'Back to the overview', onclick: () => this.resetView() }, icon('reset', 's'), 'Reset view'))) },
+          el('button', { class: 'tb wide', title: 'The free camera back to the overview over the players', onclick: () => this.resetView() }, icon('reset', 's'), 'Reset free camera'))) },
       { key: 'display', title: 'Display', hint: '3D only', icon: 'sliders', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' },
           selectRow('Players', this.playersSel, 'Player display: capsules, or the real character models (body and head from the demo, animated with the game\'s animations)'),
@@ -742,10 +740,11 @@ export class View3D {
   }
   syncPlayerSelect() { this.playerSel.value = this.R.focus != null ? String(this.R.focus) : ''; this.needsRender = true; }
 
-  /** the camera mode; user: the viewer's own choice (the buttons, C, Reset view - remembered) */
+  /** the camera mode; user: the viewer's own choice (Reset free camera - remembered); the bar's Cam button and C go through
+   *  the Replay (replay.js setCamMode), which this follows */
   setMode(mode, user = false) {
     this.cams.setMode(mode);
-    this.modeSel.value = mode;
+    if (this.R.camMode !== mode) { this.R.camMode = mode; this.R.syncToggles(); }
     this.R.invalidate();
     if (user) { try { localStorage.setItem(CAM_KEY, mode); } catch (err) { /* not stored */ } }
     this.camHint.textContent = MODE_HELP[mode];
@@ -793,7 +792,7 @@ export class View3D {
     const before = graphics();
     clearOptions();
     const now = graphics(), reload = GRAPHICS.some(g => !g.live && before[g.key] !== now[g.key]);
-    this.setMode(this.startMode(null));                 // (the camera of defaults.js, not remembered as a choice)
+    this.setMode(this.R.startCam());                    // (the camera of defaults.js, not remembered as a choice)
     this.setXray(DISPLAY.xray);
     this.setKillfeed(DISPLAY.killfeed);
     this.setItems(DISPLAY.items);
@@ -923,29 +922,13 @@ export class View3D {
     this.playerNotice.textContent = 'Player models not available: ' + failed.join(', ') + ' - those players are shown as capsules.';
     this.playerNotice.hidden = false;
   }
-  /** the camera to start in: the saved choice, else the default (defaults.js) - first person (POV) only when the demo has
-   *  someone to look through (a player state: the recorder, or a player they followed), else the fallback, silently */
-  startMode(saved) {
-    const mode = saved || DEFAULTS.camera.mode;
-    return mode === 'fp' && !this.hasPov() ? DEFAULTS.camera.fallback : mode;
-  }
-  /** the demo has a POV: a position sample from the recorder's player state (collect.js PF.FROM_PS) - the first-person
-   *  camera follows it when no player is selected */
-  hasPov() {
-    if (this.povKnown === undefined) {
-      const PF = C4.collect.PF;
-      this.povKnown = Object.values(this.M.d.positions || {}).some(P => P && P.flags && P.flags.some(f => f & PF.FROM_PS));
-    }
-    return this.povKnown;
-  }
   resetView() {
     const M = this.M, b = M.bbox;
-    if (this.cams.mode !== 'orbit') this.setMode('orbit', true);
+    if (this.cams.mode !== 'free') this.setMode('free', true);
     if (b) this.cams.frame({ mins: [b.minX, b.minY, M.zRange[0]], maxs: [b.maxX, b.maxY, M.zRange[1]] });
   }
   capturesKeys(e) {
     if (!this.visible) return false;
-    if (e.code === 'KeyC') { const i = MODES.findIndex(m => m[0] === this.cams.mode); this.setMode(MODES[(i + 1) % MODES.length][0], true); return true; }
     if (e.code === 'KeyX' && !e.shiftKey) { const i = XRAY_MODES.findIndex(m => m[0] === this.xrayMode); this.setXray(XRAY_MODES[(i + 1) % XRAY_MODES.length][0], true); return true; }
     return this.cams.captureKey(e);
   }
@@ -992,9 +975,8 @@ export class View3D {
     this.needsRender = true;
   }
 
-  /** the centre of the sun shadow map: the orbit target, else a point ahead of the camera */
+  /** the centre of the sun shadow map: a point ahead of the camera */
   shadowCenter() {
-    if (this.cams.mode === 'orbit' && this.cams.orbit && this.cams.orbit.target) return this.cams.orbit.target.clone();
     const f = new THREE.Vector3();
     this.camera.getWorldDirection(f);
     return this.camera.position.clone().addScaledVector(f, 700);
@@ -1220,8 +1202,8 @@ export class View3D {
     if (!hud) { drawFeed(); return; }
     const s = this.M.sampleAt(cl, t);
     const st = this.viewmodel.state;
-    // (the chat: on the page the player bar's Chat overlay draws it - chatOverlay.js; the game HUD's own only in a video
-    // export, with the Chat button on)
+    // (the chat: on the page the player bar's Chat overlay draws it - chatOverlay.js, CoD4's look or the custom one; the game HUD's
+    // own only in a video export, with the Chat button on)
     this.hud.chatShown = !clear && !!this.R.chatOn;
     this.hud.draw(g, P, t, cl, s ? { yaw: s.yaw, pitch: s.pitch, flashed: !!(st && st.flashed), scoped: !!(this.viewmodel.scoped && this.viewmodel.scoped()) } : null, drawFeed, glowG);
   }

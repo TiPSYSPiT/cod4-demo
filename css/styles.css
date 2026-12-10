@@ -39,6 +39,9 @@
   --accent-soft: rgba(255, 138, 31, .1);
   --accent-mid: rgba(255, 138, 31, .16);
   --accent-line: rgba(255, 138, 31, .5);
+  --accent-alt: #ffd08a;               /* the second "on" of a three-state toggle (Chat: custom) - a lighter amber */
+  --accent-alt-soft: rgba(255, 208, 138, .1);
+  --accent-alt-line: rgba(255, 208, 138, .55);
   /* team colours: the POV's team is blue, the other red (spectator POV: the team shown first);
      main.js points --team-a / --team-b at them per demo - the colour stays with the team over the
      halftime side swap. The 2D map, the 3D labels and the timeline read them (app.teamColor). */
@@ -321,7 +324,7 @@ body.loaded main { flex: 1; min-height: 0; }
 .view-stage canvas.hud-glow { pointer-events: none; z-index: 2; mix-blend-mode: plus-lighter; }
 @supports not (mix-blend-mode: plus-lighter) { .view-stage canvas.hud-glow { mix-blend-mode: screen; } }
 .view-stage canvas.hud-glow.empty { display: none; }
-/* touch screens: the map views and the timeline take the gestures (pan, pinch, orbit, seek), not the page */
+/* touch screens: the map views and the timeline take the gestures (pan, pinch, turn, seek), not the page */
 .view-stage canvas, .timeline, .timeline canvas { touch-action: none; }
 .view-error { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: var(--z-error); max-width: min(640px, 70%); }
 
@@ -615,16 +618,14 @@ kbd { font: 500 var(--fs-xs) var(--mono); padding: 1px 6px; border-radius: 5px; 
 .bar .rinfo.off { display: none; }
 .bar .clock-now { display: inline-block; min-width: 5ch; text-align: right; }
 .bar .clock-sub { display: inline-block; width: 14ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-family: var(--mono); }
-/* the X-ray and HUD toggles: their state as text, lit when on */
+/* the bar's toggles (X-ray, HUD, Chat, Damage): a short fixed label, the state is the colour - lit when on */
 .view-togs { display: flex; gap: 4px; }
-.pill.tog { height: 28px; padding: 0 8px; font-size: var(--fs-s); }
+.pill.tog { height: 28px; padding: 0 7px; font-size: var(--fs-s); }
 .pill.tog .tog-l { text-align: left; }
-.xray-btn .tog-l { min-width: 84px; }
-.hud-btn .tog-l { min-width: 50px; }
-.chat-btn .tog-l { min-width: 60px; }
-.dmg-btn .tog-l { min-width: 80px; }
+.xray-btn .tog-l, .cam-btn .tog-l { min-width: 6ch; }
 .pill.tog kbd { padding: 0 4px; font-size: 10px; }
 .pill.tog.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.pill.tog.active.alt { color: var(--accent-alt); border-color: var(--accent-alt-line); background: var(--accent-alt-soft); }
 .pill.tog:disabled { opacity: .45; cursor: default; }
 .pill.tog:disabled:hover { border-color: var(--line); }
 /* the rounds as buttons (replay.js buildRoundBtns): played ones underlined in the winner's colour, the current one lit */
@@ -963,6 +964,9 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
 .dmg-tk-l .m { margin-left: auto; font-size: 10.5px; font-weight: 700; }
 .dmg-tk-l.hs { color: var(--hit-yellow); }
 .dmg-tk-l.kill { color: var(--hit-red); }
+/* an approx kill (damage.js: no amount in the demo): the weapon's kill-feed icon at the line's height */
+.dmg-tk-l .p.w { display: inline-flex; align-items: center; }
+.dmg-tk-l .p.w .kf-icon { transform: scale(.8); transform-origin: left center; }
 .dmg-tk-more { padding-left: 4px; color: #9a9aa2; font-size: 11px; }
 #viewport:has(> .scores-canvas:not([hidden])) .dmg-tk { visibility: hidden; }
 .viewer.fs:not(.fs-idle):has(> .drawer:not([hidden])) .dmg-tk { right: calc(min(var(--drawer-w), 100% - 2 * var(--gutter)) + 2 * var(--gutter)); }
@@ -977,6 +981,9 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
 .p3-label.site { font: 700 22px var(--sans); color: var(--site); text-shadow: 0 0 4px #000, 0 0 2px #000; }
 /* Tab's scoreboard (js/app/scoresOverlay.js): over the 2D / 3D view and its HUD, under the panels */
 .scores-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; pointer-events: none; }
+/* the chat in CoD4's look (chatOverlay.js 'original'): over the view and the scoreboard, as the game draws it */
+.chat-game { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 9; pointer-events: none; }
+.chat-game[hidden] { display: none; }
 
 /* ---- team shapes, notices of the 3D view ---- */
 /* the team's shape next to its colour, so the teams read without telling the colours apart (main.js teamMark) */
@@ -1022,7 +1029,6 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
   .bar-r .pill.acc .lbl, .snd-val, .pill.tog kbd { display: none; }
   .bar-r .pill.acc { padding: 0 9px; }
   .snd input[type=range] { width: 64px; }
-  .xray-btn .tog-l, .hud-btn .tog-l, .chat-btn .tog-l, .dmg-btn .tog-l { min-width: 0; }
   .pill.speed-btn { min-width: 58px; padding: 0 4px 0 8px; }
   .bar .rinfo { width: 9ch; }
 }

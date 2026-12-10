@@ -10,14 +10,15 @@ import { explainImportError, resolveSpecifier } from './moduleCheck.js';
 import { armAudio } from './audioUnlock.js';
 import { ScoresOverlay } from './scoresOverlay.js';
 import { migrateSettings } from './settings.js';
-import { demoLinkParams, checkDemoUrl, demoName, downloadDemo } from './demoUrl.js';
+import { checkDemoUrl, demoName, downloadDemo } from './demoUrl.js';
+import { readLink, devParam } from './urlParams.js';
 import { VIEWER_KEYS, viewerSwitch } from './defaults.js';
 import { LoadTrack } from './loadSteps.js';
 import { buildDamage, needsWeapons } from './damage.js';
 import '../c4/ui/killfeed.js';           // C4.killfeed: the game's kill feed of the 3D view and of both video exports
 
 const C4 = window.C4;
-const { el, clear, coloured, teamClass, icon } = C4.ui;
+const { el, clear, coloured, teamClass, icon, fmtTime } = C4.ui;
 const $ = id => document.getElementById(id);
 // the view (2D / 3D): stored only when the viewer switches it (the toggle, V) - not by the start, a deep link or the
 // fallback to 2D after a 3D error; a demo opens in 3D otherwise (settings.js: the old key, written at every start, is
@@ -27,7 +28,7 @@ migrateSettings();
 const DRAWER_KEY = 'cod4demo.drawer';      // the kill feed column 'open' / 'closed'; '.teams': the Players section ('closed': folded)
 const SIDEBAR_KEY = 'cod4demo.sidebar';    // the sidebar 'open' / 'closed'
 
-// source: the demo link the shown demo came from ({url, name, autoplay}; demoUrl.js), null for a file; download: the
+// source: the demo link the shown demo came from ({url, name, t}; urlParams.js / demoUrl.js), null for a file; download: the
 // AbortController of a link's download in progress
 const state = { data: null, fileInfo: null, worker: null, loadId: 0, replay: null, view: '3d', rendered: new Set(), detailsTab: 'scoreboard',
   source: null, download: null,
@@ -152,7 +153,7 @@ const STEPS_3D = [['code3d', '3D code', 'Loading the 3D code (three.js)', 2], ['
   ['light', 'Lighting', 'Loading the lighting', 1], ['props', 'Map models', 'Building the map models', 3],
   ['textures', 'Textures', 'Loading the textures', 36], ['shaders', 'Shaders', 'Compiling the shaders', 6], ['frame', 'First frame', 'Drawing the first frame', 6]];
 const STEPS_3D_KEYS = STEPS_3D.map(s => s[0]);
-/** a new load's steps (the previous load's display goes); download: the download's head line (a link, ?demo=), else none */
+/** a new load's steps (the previous load's display goes); download: the download's head line (a link, ?d=), else none */
 function newTrack(download = null) {
   if (state.track) state.track.dispose();
   const T = state.track = new LoadTrack();
@@ -181,7 +182,7 @@ const exactly = href => new RegExp('^' + href.replace(/[.*+?^${}()|[\]\\]/g, '\\
 
 /* ---- loading ---- */
 /** source: the demo link the file was downloaded from (loadFromLink), else null; T: the steps its download began (a link,
- *  ?demo=) */
+ *  ?d=) */
 async function load(file, source = null, T = null) {
   if (state.download) { state.download.abort(); state.download = null; }       // (a file opened while a link downloads)
   if (state.worker) { state.worker.terminate(); state.worker = null; }         // (a file opened while another one is parsed)
@@ -329,9 +330,7 @@ function unparkReplay(message) {
   fps.show(true);
   if (R.view && R.view.show) R.view.show();
   R.pb.invalidate();
-  const toast = el('div', { class: 'toast banner-warn', role: 'status' }, el('span', null, message.trim()));
-  toast.append(el('button', { class: 'ib x-btn', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => toast.remove() }, icon('x', 's')));
-  $('warnings').prepend(toast);
+  $('warnings').prepend(toast(message.trim()));
 }
 
 /** the progress section's Cancel button: while a demo downloads, is read or parsed */
@@ -345,12 +344,12 @@ function cancelLoad() {
   fail('Loading ' + ($('file-name').textContent || 'the demo') + ' was cancelled.', null, { title: '' });
 }
 
-/* ---- a demo link: ?demoUrl=<https URL>[&name=][&autoplay=1], also after # (demoUrl.js) ---- */
+/* ---- a demo link: ?d=<http(s) URL of a .dm_1>[&t=<seconds>] (urlParams.js, demoUrl.js) ---- */
 async function loadFromLink(p) {
   let url;
-  try { url = checkDemoUrl(p.demoUrl); }
+  try { url = checkDemoUrl(p.d); }
   catch (err) { return failLink(err); }
-  const name = demoName(p.name, url);
+  const name = demoName(url);
   $('error').hidden = true;
   $('dropzone').hidden = true;
   $('progress').hidden = false;
@@ -378,34 +377,23 @@ async function loadFromLink(p) {
   if (state.download !== ctrl) return;
   state.download = null;
   T.end('download');
-  load(file, { url: url.href, name, autoplay: p.autoplay }, T);
+  load(file, { url: url.href, name, t: p.t }, T);
 }
 
 const mb = n => (n / 1e6).toFixed(1) + ' MB';
-/** a demo of this site (?demo=): fetched with its progress (the bytes of its length) -> a File */
-async function fetchSiteDemo(url, T) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const fileName = decodeURIComponent(url.pathname.split('/').pop()) || 'demo.dm_1';
-  const size = Number(r.headers.get('content-length')) || 0, enc = r.headers.get('content-encoding');
-  const total = enc && enc !== 'identity' ? 0 : size;        // (a compressed answer's length is not the file's)
-  if (!r.body || !r.body.getReader) return new File([await r.blob()], fileName, { lastModified: Date.now() });
-  const reader = r.body.getReader(), parts = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    T.progress('download', total ? n / total : 0, mb(n) + (total ? ' of ' + mb(total) : ''));
-  }
-  return new File(parts, fileName, { lastModified: Date.now() });
-}
-
-/** a demo link that did not load: the message, the hint and "Open demo"; a cancel is a note, not an error */
+/** a demo link that did not load: the message, the hint and "Open demo" (and the address's notes); a cancel is a note, not
+ *  an error */
 function failLink(err) {
   if (!err.hint) console.error(err);
-  fail(err.message, null, { hint: err.hint || 'Open a demo file instead.', openButton: true, title: err.kind === 'cancelled' ? '' : 'Error: ' });
+  const hint = [err.hint || 'Open a demo file instead.'].concat(state.linkHints || []).join(' ');
+  fail(err.message, null, { hint, openButton: true, title: err.kind === 'cancelled' ? '' : 'Error: ' });
+}
+/** a dismissible note under the score pill (a demo's warnings, the address's notes) */
+function toast(text) {
+  const t = el('div', { class: 'toast banner-warn', role: 'status' }, el('span', null, text));
+  t.append(el('button', { class: 'ib x-btn', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => t.remove() }, icon('x', 's')));
+  $('warnings').append(t);
+  return t;
 }
 
 /** "Copy link": the viewer's address as it is (with the demo link's parameters) to the clipboard */
@@ -436,13 +424,10 @@ function show(data) {
   $('progress').hidden = true;
   $('dropzone').hidden = false;
   document.body.classList.add('loaded');
-  // the warnings as toasts under the score pill, each one dismissible
-  const warn = $('warnings');
-  for (const w of data.warnings) {
-    const toast = el('div', { class: 'toast banner-warn', role: 'status' }, el('span', null, w));
-    toast.append(el('button', { class: 'ib x-btn', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => toast.remove() }, icon('x', 's')));
-    warn.append(toast);
-  }
+  // the warnings as toasts under the score pill, each one dismissible; the page address's notes with the link's demo
+  for (const w of data.warnings) toast(w);
+  const link = state.source && state.source.url && !state.source.shown ? state.source : null;
+  if (link) for (const h of state.linkHints || []) toast(h);
   state.info = el('div', { class: 'ov-info' });
   C4.tabs.overview.render($('overview'), app, state.info);
   fillStatus(data);
@@ -462,27 +447,25 @@ function show(data) {
   if (T) { replay.loadTrack = T; T.detach(); T.panelIn($('viewport')); }
   replay.addView(new View2D(replay, $('viewport')));
   fps.show(true);
-  // deep link: ?view=2d|3d&t=<match time in seconds>&focus=<player name>
-  const q = new URLSearchParams(location.search);
-  // (only a number: ?t=abc or ?t= leaves the playback at the start)
-  const linkT = q.get('t') != null && q.get('t').trim() !== '' ? Number(q.get('t')) : NaN;
-  if (Number.isFinite(linkT)) replay.seek(linkT * 1000);
-  if (q.get('focus')) { const p = data.players.find(x => x.cleanName.toLowerCase().includes(q.get('focus').toLowerCase())); if (p) replay.setFocus(p.client); }
-  const viewSet = setView(q.get('view') === '3d' || q.get('view') === '2d' ? q.get('view') : state.view);
-  // a demo link: "Copy link", and with autoplay=1 the playback starts once the view is there
-  $('copy-link-btn').hidden = !state.source;
-  if (state.source && state.source.autoplay) {
-    viewSet.then(() => { if (state.replay === replay && !replay.pb.playing) replay.pb.toggle(); });
+  // the link's start time (?t=: seconds from the demo's start), once - past the demo's end: its end, with a note
+  if (link && link.t != null) {
+    const end = replay.pb.range[1], want = link.t * 1000;
+    if (want > end) toast('t=' + link.t + ' is past the demo\'s end (' + fmtTime(end - replay.base) + ') - it starts at the end.');
+    replay.seek(Math.min(want, end));
   }
+  if (link) link.shown = true;
+  setView(startView());
+  // a demo link: "Copy link"
+  $('copy-link-btn').hidden = !state.source;
 }
 
 /* ---- 2D / 3D toggle (the 3D module and three.js load on first use - or ahead of it: preload3d) ---- */
 let view3dModule = null;
-/** will the next demo open in 3D? (the deep link's ?view=, else the viewer's last choice; 3D by default) */
-function wants3d() {
-  const v = new URLSearchParams(location.search).get('view');
-  return v === '3d' || (v !== '2d' && state.view === '3d');
-}
+/** the view the next demo opens in: the viewer's last choice (3D by default) - on a local development host a test's
+ *  ?view=2d|3d first (urlParams.js devParam) */
+function startView() { const v = devParam('view'); return v === '2d' || v === '3d' ? v : state.view; }
+/** will the next demo open in 3D? */
+function wants3d() { return startView() === '3d'; }
 /** The 3D view's code (three.js and the view's modules, about 50 files) asked for ahead of its first use, when the next demo
  *  will open in 3D: once the page itself is loaded, while the viewer picks a file or a demo link downloads - instead of
  *  after the demo's analysis, module level by module level. Only a head start: load3d imports the same modules (from the
@@ -649,9 +632,9 @@ InfoHint.onChange = refreshInfo;
 /** the info popover: the match facts (overview.js), the active view's map details, the shortcuts */
 function fillInfo(node) {
   const R = state.replay, v = R && R.view;
-  const keys = [['Space', 'Play / pause'], ['← / →', '5 s back / forward'], ['Shift + ← / →', 'Previous / next round'], ['− / +', 'Slower / faster'], ['M', 'Mute (3D)'], ['H', 'HUD on / off'], ['T', 'Chat on / off'], ['G', 'Damage (hits) on / off'], ['Tab', 'Hold for the scoreboard'], ['V', 'Switch 2D / 3D'], ['S / K', 'Sidebar / kill feed'], ['I / O', 'Export range start / end'], ['F', 'Fullscreen (not in the free camera)'], ['Esc', 'Close a dialog']];
+  const keys = [['Space', 'Play / pause'], ['← / →', '5 s back / forward'], ['Shift + ← / →', 'Previous / next round'], ['− / +', 'Slower / faster'], ['M', 'Mute (3D)'], ['C', 'Camera: POV / Follow / Free'], ['H', 'HUD on / off'], ['T', 'Chat: off / CoD4 original / custom'], ['G', 'Damage (hits) on / off'], ['Tab', 'Hold for the scoreboard'], ['V', 'Switch 2D / 3D'], ['S / K', 'Sidebar / kill feed'], ['I / O', 'Export range start / end'], ['F', 'Fullscreen (not in the free camera)'], ['Esc', 'Close a dialog']];
   if (v && v.key === '2d') keys.push(['Q / E', 'Rotate the map'], ['Wheel / drag', 'Zoom / pan, double-click: reset']);
-  if (v && v.key === '3d') keys.push(['C', 'Cycle the camera'], ['X', 'X-ray: off / players / players + names'], ['W A S D, R / F', 'Free camera: move, up / down (Shift: fast)']);
+  if (v && v.key === '3d') keys.push(['X', 'X-ray: off / X-ray 1 (players) / X-ray 2 (+ names)'], ['W A S D, R / F', 'Free camera: move, up / down (Shift: fast)']);
   const text = v && v.info ? v.info.text : '';
   const L = state.track && state.track.finished && state.track.total != null && R && R.loadTrack === state.track ? state.track : null;
   node.replaceChildren(state.info,
@@ -835,7 +818,8 @@ function init() {
     else if (e.code === 'KeyK' && !e.shiftKey) { e.preventDefault(); setDrawer($('drawer').hidden); }
     else if (e.code === 'KeyM' && !e.shiftKey) { e.preventDefault(); R.toggleMute(); }
     else if (e.code === 'KeyH' && !e.shiftKey) { e.preventDefault(); R.setHudHidden(!R.hudHidden); fsFlash(); }
-    else if (e.code === 'KeyT' && !e.shiftKey) { e.preventDefault(); R.setChat(!R.chatOn); fsFlash(); }
+    else if (e.code === 'KeyT' && !e.shiftKey) { e.preventDefault(); R.cycleChat(); fsFlash(); }
+    else if (e.code === 'KeyC' && !e.shiftKey) { e.preventDefault(); R.cycleCam(); fsFlash(); }
     else if (e.code === 'KeyG' && !e.shiftKey) { e.preventDefault(); R.setDamage(!R.damageOn); fsFlash(); }
     // (− / +: by the character, the keyboard layouts put + on different keys)
     else if (e.key === '-' || e.key === '+' || e.key === '=') { e.preventDefault(); R.stepSpeed(e.key === '-' ? -1 : 1); fsFlash(); }
@@ -844,44 +828,25 @@ function init() {
     // (F in the free camera flies down: cameras.js takes it first)
     else if (e.code === 'KeyF' && !e.shiftKey) { e.preventDefault(); toggleFullscreen(); }
   });
-  // optional: index.html?demo=<path of a .dm_1 file on this site> (served over http). Only the site's own files - a demo
-  // of another site comes with ?demoUrl= (below), with its checks
-  // debug view, off by default: index.html?debug=models - every character combination and weapon model on a turntable with its
-  // model and material names (view3d/turntable.js; with ?demo= also the demo's combinations, once it is loaded)
-  if (new URLSearchParams(location.search).get('debug') === 'models') {
+  // debug view (a local development host only - urlParams.js): index.html?debug=models - every character combination and weapon
+  // model on a turntable with its model and material names (view3d/turntable.js; with ?d= also the demo's combinations)
+  if (devParam('debug') === 'models') {
     import('../view3d/turntable.js').then(m => m.openTurntable()).catch(err => { console.error(err); fail('The model debug view did not start: ' + err.message); });
   }
-  // a demo link from another site: ?demoUrl=<https URL of a .dm_1>[&name=][&autoplay=1], or the same after # (demoUrl.js;
-  // README "Opening a demo from a link") - without it the start is as before
   // the 3D view's code ahead of its first use (preload3d), once the page's own files are in
-  if (wants3d() && new URLSearchParams(location.search).get('debug') !== 'models') {
+  if (wants3d() && devParam('debug') !== 'models') {
     if (document.readyState === 'complete') preload3d(); else window.addEventListener('load', () => preload3d(), { once: true });
   }
   // a file picked or dropped while the page was loading (index.html's boot script kept it): opened now
   const boot = window.C4boot;
   const pending = boot && boot.pending;
-  const link = demoLinkParams();
-  const demoUrl = link ? null : new URLSearchParams(location.search).get('demo');
+  // the page's address: ?d=<demo URL>&t=<seconds> (urlParams.js; README "Opening a demo from a link") - its notes (unknown
+  // parameters, a t that cannot be used) shown with the demo, or as a note when no demo loads
+  const link = readLink();
+  state.linkHints = link.hints;
   if (pending) onFiles([pending]);
-  else if (link) loadFromLink(link);
-  else if (demoUrl) {
-    let url = null;
-    try { url = new URL(demoUrl, location.href); } catch (err) { /* not a URL */ }
-    if (!url || url.origin !== location.origin) fail('?demo= opens only a demo file on this site (a path such as demos/my.dm_1).');
-    else {
-      const fileName = decodeURIComponent(url.pathname.split('/').pop()) || 'demo.dm_1';
-      $('dropzone').hidden = true;
-      $('progress').hidden = false;
-      $('file-name').textContent = fileName;
-      const T = newTrack('Loading ' + fileName);
-      T.start('download');
-      T.watch('download', exactly(url.href));
-      const loadId = state.loadId;
-      fetchSiteDemo(url, T)
-        .then(file => { if (loadId === state.loadId && !T.finished) { T.end('download'); load(file, null, T); } })
-        .catch(err => { if (loadId === state.loadId) fail('Could not load ' + demoUrl + ': ' + err.message); });
-    }
-  }
+  else if (link.d != null) loadFromLink(link);
+  else if (link.hints.length) fail(link.hints.join(' '), null, { title: 'Note: ' });
   // the app is up: the page's loading indicator records the time and fades out (index.html)
   if (boot && boot.done) boot.done();
 }

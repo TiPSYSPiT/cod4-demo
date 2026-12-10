@@ -21,3 +21,15 @@ __pycache__/
 /tools/tests/out/
 /tools/tests/fixtures/
 /tools/tests/traces/
+
+# the project's tools (exporters, audits, tests, benchmarks) stay local - not part of the site or the repository
+/tools/
+# Playwright, profiler and editor leftovers
+test-results/
+playwright-report/
+*.heapsnapshot
+*.cpuprofile
+*.tmp
+Thumbs.db
+desktop.ini
+.DS_Store

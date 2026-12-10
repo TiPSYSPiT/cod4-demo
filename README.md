@@ -40,9 +40,8 @@ py tools/serve.py
 but on Windows it refuses connections while the 3D view loads a map in a burst, and browsers may keep old copies.)
 
 Open <http://127.0.0.1:8765/> and drop a `.dm_1` file on the page (or use **Open demo**).
-Deep links work too: `index.html?demo=demos/my.dm_1&view=3d&t=300&focus=name` loads a demo
-served from the same site (`?demo=` takes only a path on the site, no other website), opens the 3D view at 5:00 and selects the first player whose
-name contains "name".
+Links work too: `index.html?d=http://127.0.0.1:8765/demos/my.dm_1&t=300` downloads the demo from that address and
+starts at 5:00 (only `d` and `t` - see "Opening a demo from a link").
 
 Tested with Chrome and Firefox. Any browser with WebGL 2 and ES modules should work.
 
@@ -72,7 +71,7 @@ Every choice below is remembered in the browser.
 | Score pill | In the top bar: the teams (▲ the POV's team in blue, ◆ the other in red - the shapes tell them apart without the colours), the score at the playback time, the round and its time, map and mode; while a bomb is planted its countdown (the server's `setGameEndTime` clock of the plant, config string 11 - else the demo's plant-to-explosion time, else 45 s, marked `≈`; the 2D bomb shows it too) |
 | Rail and sidebar | The icon bar on the left; each icon opens the sidebar at its section, a second click on the icon of an open section folds it (the icon of an open section is lit). The option sections are an accordion: one open at a time (Layers at the start); a header opens its section and brings it into view, a second click closes it, the chevron shows which is open. The Players section stays as it is. **Players**: the team cards (below; a free-for-all demo has one card, *Players*, and its status line counts every player). **Layers**: names, trails (5 s, off by default), kill lines, last known position, dropped weapons (2D), the intermission camera and hurt triggers (2D and 3D; all three off by default), grenade types (smoke / frag / flash). The view's own sections follow (2D: **Heatmap**; 3D: **Camera**, **Display**, **Graphics**, below). **Match info** at the end: **Show final score** (the result and the halves), map, mode, ruleset, server, POV, length, record date, protocol (`≈` marks heuristic values - hover one for how it was derived), the map data (file, triangle counts, load time) and the keyboard shortcuts |
 | Players and kill feed | **Players** (the sidebar's first section, foldable): round, status, side, score and the players alive (bars) per team; per player the weapon in hand (its icon) and K / D up to now. **Click a player to select them** (highlighted in 2D and 3D; the 3D follow and first-person cameras use the selection; also with `Tab` and `Enter`). The eye shows or hides a player, the team name the team, *All* / *None* everyone, the chart icon opens the player's stats. **Kill feed & bomb** (the column on the right, hideable: the panel icon, its ✕ or `K`): a table of the range's kills - time (its tooltip names the round), attacker, weapon icon with the headshot icon, victim - and its bomb plants / defuses; filters above it for one round, one player (as attacker or victim) and only headshots (*HS*; a bomb event shows only without a player or headshot filter), the ✕ clears them, the header counts the kills shown; the entry at the playback time is highlighted and kept in view, later ones are dimmed; click one to jump to 2 s before it (that entry stays the highlighted one); separators mark each round ("R7", the knife round, the warm-up, after the match - the same rounds as the timeline; the current round's in the accent, click one for the round's start) and each halftime |
-| Player bar | At the bottom, in two rows. Above, over the whole width: the timeline - the round labels under it (click to jump, hover for the time and score), the rounds as segments (underlined in the winner's colour once played), kills as ticks (the blue team's above, the red team's below), bomb plants (orange) and defuses (green), halftime lines; drag to scrub, strat time is skipped; the time is the clock's below (no bubble over the playhead). Below: the previous / next round (`Shift` + `←` / `→`; back goes to the round's start first), ⏪ / ⏩ 5 s (`←` / `→`), play / pause (`Space`), the time and the round time, the rounds as buttons (the played ones underlined in the winner's colour, the current one lit, a gap at halftime; a click jumps to the round's start; they keep their places) - where they don't all fit (24 rounds fit at 1920 px) the round and the half as text instead ("Round 17 / 24 · 2nd half"), **X-ray** (`X`: off → players through walls in their team colour → the same with their names → off; the 3D view's X-Ray of the Display section, remembered; off in 2D) and **HUD** (`H`: hides the game's HUD and kill feed over the 3D view and the players' names in both views - the Display and Layers switches keep their values; not in a video export), **Chat** (`T`, off at first: the in-game chat over the view - all and team chat, the sender's name in its team colour, "(Team)" / "(Dead)" as in the game, the newest line lowest, at most 8 lines, each for 12 s of demo time then faded out - in step with the playback after seeks, round jumps and at every speed; in 2D, 3D and fullscreen, independent of *HUD*; a demo without chat says so. A demo holds the team chat of the recording player's team only. The 3D game HUD's own chat shows only in a video export, with *Chat* on), **Damage** (`G`, off at first: a list at the view's right (`damageTicker.js`) of the damage the **POV player** deals - the selected player, else the one the demo shows (the recording player or whom they spectate, the kill feed's POV; it follows a player switch, a round and a view switch at once): his hits grouped by victim (a run of hits on one victim is one group, the victim in its team colour, the group's damage summed), per hit the full damage - what the game subtracted, e.g. a sniper's "441 torso_upper" - and the hit location as the game names it (`g_HitLocNames`: `head`, `neck`, `torso_upper`, `left_arm_lower`, ...), "HS" for a headshot, "✖" on the hit that killed (only the last one before the kill); the newest group at the top, at most 4, each until 5 s after its last hit and then faded out (the game's kill feed), empty at each round's start, in step with the playback after seeks, round jumps and at every speed; a demo without amounts shows the hit location alone, estimated from the impact, and says so; "No player in view - select a player" while the POV is a spectator. Nothing of it is drawn on the view itself. Below the server's round-start text and above the HUD's score / ammo and the map tools; in 2D, 3D and fullscreen (left of the kill feed column while that shows over the view), independent of *HUD*, hidden while the scoreboard (Tab) is shown; not in a video export. **The full damage:** a server that records a hit's damage before the hit location's multiplier and Promod's ×1.4 (its measured scale is not 1 - the FPS Promod servers: every sniper hit recorded as 70) gets both as the game applies them: `G_DamageClient` (int)(the weapon file's `loc*` multiplier × damage), then Promod's `Callback_PlayerDamage` `int(iDamage * 1.4)` for a bullet - with the game's 32-bit floats; the weapon files are `maps3d/_characters/viewmodels.json` (Promod's over the stock ones). An M40A3 on the upper torso: int(70 × 4.5) = 315, int(315 × 1.4) = 441; an AK-47 head hit: 56, then 78 - as a server that records the damage done (`promod_x`, scale 1) has them; that server's values are shown as recorded. DMG / ADR in the match details count the *effective* damage (below); the Events tab shows both per hit ("441 torso_upper (effective 100)"). Disabled with "No damage data in this demo" where the demo has no hits), the speed (a button with the speed now and a menu: 0.25×, 0.5×, 1×, 2×, 4×; `−` / `+` step through them), the sound (mute - `M` - and the volume: the 3D view's *Game sounds* and *Volume* of the Display section, which keep them; off in 2D), the range (whole match or one round), **[ ]** the start / end of an export range at the current time (keys `I` / `O`; again to clear), **Export** (MP4 / GIF of the 2D or the 3D view, below). *HUD*, *Chat* and *Damage* keep their state over a 2D / 3D switch, a round and another demo for the visit; a reload starts them as at first (HUD on, Chat and Damage off). From 1100 to 1679 px window width the bar is compact (Export as its icon, no volume value, no key badges on the toggles - their tooltips name the keys, the round text shortened to "17 / 24", the whole text as its tooltip). |
+| Player bar | At the bottom, in two rows. Above, over the whole width: the timeline - the round labels under it (click to jump, hover for the time and score), the rounds as segments (underlined in the winner's colour once played), kills as ticks (the blue team's above, the red team's below), bomb plants (orange) and defuses (green), halftime lines; drag to scrub, strat time is skipped; the time is the clock's below (no bubble over the playhead). Below: the previous / next round (`Shift` + `←` / `→`; back goes to the round's start first), ⏪ / ⏩ 5 s (`←` / `→`), play / pause (`Space`), the time and the round time, the rounds as buttons (the played ones underlined in the winner's colour, the current one lit, a gap at halftime; a click jumps to the round's start; they keep their places) - where they don't all fit (24 rounds fit at 1920 px) the round and the half as text instead ("Round 17 / 24 · 2nd half"), **Cam** (`C`: **POV** → **Follow** → **Free** → POV, the label naming the mode, lit in POV; remembered - a demo without a POV starts in Free. In 3D the cameras below; in 2D POV keeps the demo's player in the map's centre, Follow the selected player (none selected: the POV's), Free is the map's own pan and zoom - dragging the map makes the camera Free, zooming keeps the mode), **XRay** (`X`: **XRay** off → **XRay 1** players through walls in their team colour → **XRay 2** the same with their names → off; the 3D view's X-Ray of the Display section, remembered, off at first; off in 2D) and **HUD** (`H`, on at first: hides the game's HUD and kill feed over the 3D view and the players' names in both views - the Display and Layers switches keep their values; not in a video export), **Chat** (`T` cycles off → **CoD4 original** (the default; lit in the accent orange) → **custom** (lit in a lighter amber) → off; the tooltip names the mode. The original is the game's own chat (`CG_DrawChatMessages`, `js/view3d/gameChat.js`): at `cg_hudChatPosition` (5, 204) of the 640 × 480 screen, (5, 110) while the scoreboard shows, in the game's font (16 virtual units high on a view up to 768 pixels, 10 above), the colour codes `^0` - `^9` (`^8` / `^9` the viewer's team's colour and the other's), each line on its colour bar, cut at 53 characters, at most 8 lines, each for 12 s, no fade-in, faded out over 200 ms. The custom chat: all and team chat, the sender's name in its team colour, "(Team)" / "(Dead)" as in the game, the newest line lowest, at most 8 lines, each for 12 s of demo time then faded out. Both in step with the playback after seeks, round jumps and at every speed; in 2D, 3D and fullscreen, independent of *HUD*; a demo without chat says so when the chat is turned on. A demo holds the team chat of the recording player's team only. The 3D game HUD's own chat shows only in a video export, with *Chat* on), **Damage** (`G`, off at first: a list at the view's right (`damageTicker.js`) of the damage the **POV player** deals - the selected player, else the one the demo shows (the recording player or whom they spectate, the kill feed's POV; it follows a player switch, a round and a view switch at once): his hits grouped by victim (a run of hits on one victim is one group, the victim in its team colour, the group's damage summed), per hit the full damage - what the game subtracted, e.g. a sniper's "441 torso_upper" - and the hit location as the game names it (`g_HitLocNames`: `head`, `neck`, `torso_upper`, `left_arm_lower`, ...), "HS" for a headshot, "✖" on the hit that killed (only the last one before the kill); the newest group at the top, at most 4, each until 5 s after its last hit and then faded out (the game's kill feed), empty at each round's start, in step with the playback after seeks, round jumps and at every speed; a demo without amounts shows the hit location alone, estimated from the impact, and says so; "No player in view - select a player" while the POV is a spectator. Nothing of it is drawn on the view itself. Below the server's round-start text and above the HUD's score / ammo and the map tools; in 2D, 3D and fullscreen (left of the kill feed column while that shows over the view), independent of *HUD*, hidden while the scoreboard (Tab) is shown; not in a video export. **The full damage:** a server that records a hit's damage before the hit location's multiplier and Promod's ×1.4 (its measured scale is not 1 - the FPS Promod servers: every sniper hit recorded as 70) gets both as the game applies them: `G_DamageClient` (int)(the weapon file's `loc*` multiplier × damage), then Promod's `Callback_PlayerDamage` `int(iDamage * 1.4)` for a bullet - with the game's 32-bit floats; the weapon files are `maps3d/_characters/viewmodels.json` (Promod's over the stock ones). An M40A3 on the upper torso: int(70 × 4.5) = 315, int(315 × 1.4) = 441; an AK-47 head hit: 56, then 78 - as a server that records the damage done (`promod_x`, scale 1) has them; that server's values are shown as recorded. DMG / ADR in the match details count the *effective* damage (below); the Events tab shows both per hit ("441 torso_upper (effective 100)"). Disabled with "No damage data in this demo" where the demo has no hits). The toggles show their state by colour only - lit (orange) when on, plain when off - their tooltips say it in words, the speed (a button with the speed now and a menu: 0.25×, 0.5×, 1×, 2×, 4×; `−` / `+` step through them), the sound (mute - `M` - and the volume: the 3D view's *Game sounds* and *Volume* of the Display section, which keep them; off in 2D), the range (whole match or one round), **[ ]** the start / end of an export range at the current time (keys `I` / `O`; again to clear), **Export** (MP4 / GIF of the 2D or the 3D view, below). *HUD*, *Chat* and *Damage* keep their state over a 2D / 3D switch, a round and another demo for the visit; a reload starts them as at first (HUD on, Chat in the CoD4 original, Damage off). From 1100 to 1679 px window width the bar is compact (Export as its icon, no volume value, no key badges on the toggles - their tooltips name the keys, the round text shortened to "17 / 24", the whole text as its tooltip). |
 | Scoreboard | Hold `Tab`: the game's scoreboard over the view - 2D, 3D in every camera, fullscreen: per team its icon, name, count and score, per player status icon, score, kills, assists, deaths and ping as the server last sent them (only while the recorder looked at the scoreboard, so they can lag behind the playback; a player not listed yet shows the viewer's own kills and deaths), the watched player lit. Not part of the video exports. |
 | Match details | The tabs (scoreboard, round by round, chat, events, weapons) over the viewer. Clicking a kill or bomb event closes the overlay and jumps there |
 | Fullscreen | The button at the view's top right or key `F` (not in the free camera, where `F` flies down): the view and its HUD fill the screen. The player bar slides in over it while the mouse is at the bottom of the screen, on a touch and on a seek with `←` / `→`, and goes 2 s after that; the kill feed (if shown) stays over the view's right side while the mouse moves. Both are nearly opaque, without a blur. The cursor, the feed and the exit button go after 2 s at rest. `Esc`, `F` or the button leave. |
@@ -99,8 +98,13 @@ they take health, they do not count), and the game's regeneration (Promod's and 
 `playerHealthRegen`, every 50 ms: none for 5 s after the damage; then straight to full health, or - after the health fell to
 55 % or below - 10 points per 50 ms up to it); where an exact value follows, the simulation goes on from it. Measured against
 the exact values: the simulated health matches in 90 % of the hits; the rest misses damage the record does not have
-(grenades, melee, falls, the bomb - not in the data, so not in DMG either: there the simulated health is too high until the
-next exact value or spawn). Hits on teammates are not counted (the cell's tooltip shows them), nor hits after a round's
+(a grenade's that did not kill, falls - there the simulated health is too high until the next exact value or spawn).
+**Kills without a damage record:** the server writes its CODTV record for a bullet's hit only (`g_client_script_cmd_mp.cpp`:
+a `WEAPTYPE_BULLET` weapon and a bullet's means of death), so a kill by a frag grenade, C4, a claymore, an RPG or a grenade
+launcher, a car's explosion, the knife or a grenade's direct impact has no amount. Each such kill counts as one hit of the
+victim's health right before it (exact where the demo has it, else simulated as above) - shown as "≈" in the damage list (the
+weapon's kill-feed icon, "≈42", ✖) and on the DMG / ADR cells (the tooltip says how many kills were estimated); Promod's
+×1.4 is a bullet's only. A grenade's damage that did not kill, the bomb and falls are not counted. Hits on teammates are not counted (the cell's tooltip shows them), nor hits after a round's
 decision. ADR = DMG / the match rounds the player played: those he was on a team (axis / allies) when the round went live and
 spawned in (the demo shows him in the round) - a late join counts from his first full round, a player who left not for the
 rounds after, a substitute who sat a round out on the team not for that round. Without round logic (deathmatch) ADR is *n/a*.
@@ -186,7 +190,7 @@ record that, and on a Promod server it never happens (`dynent_active 0`), so the
 Match info section shows the triangle counts and load times. Players are capsules in the team colour:
 standing, crouched or lying prone, with an aim line using their real pitch (Display: *View lines*; *Player rings*
 the team rings at the models' feet; *Enemy names* off names only the teammates of the watched player, as the game -
-view lines and rings off by default, enemy names on, remembered). Kill lines,
+view lines, rings and enemy names off by default, remembered). Kill lines,
 death crosses, grenade arcs, smoke clouds and the bomb are drawn too. The **kill feed** (Display section:
 *Kill feed*, on by default, remembered) is the game's obituary window, lower left in every camera, drawn on the HUD canvas in
 the game's font: "Killer [icon] Victim", the icon, its size and direction from the weapon files, a headshot's the headshot icon
@@ -210,10 +214,10 @@ cameras (60 degrees); the pistols (1,200) go at 755 / 981, the M60 (1,800) at 1,
 LOD bias by default (*Promod client settings*, below), which adds 1,000 units to each of these: 1,944 / 2,226. Only LOD 0 of a weapon is exported, so it is the one
 drawn up to there; the grenades in flight are drawn at any distance (no LOD distances exported for the projectile
 models). `tools/audit/browser` suite `droppedweapon` checks it on a demo's frames and with a camera around the cut-off.
-Cameras (`C` cycles):
+Cameras (the player bar's **Cam** button and `C` cycle them - POV → Follow → Free; the Camera section keeps the player, the field of view and *Reset free camera*):
 
 **Sound** (Display section: *Game sounds* and the volume - on at 30 % until changed, remembered;
-`?sound=off` in the URL leaves it out): the game's sounds, played with the replay
+`?sound=off` in the URL leaves it out - a local host only): the game's sounds, played with the replay
 and heard at the camera - every player's shots, reloads, weapon raises, melee, footsteps, jumps and
 landings on the surface they stand on (quieter with *specialty_quieter*, as in the game), the bullet
 impacts (the demo's on players and the traced ones on the world, also where a bullet leaves a wall),
@@ -235,13 +239,12 @@ section says so); nothing is reported as an error while it waits.
 
 | Camera | Controls |
 |---|---|
-| Orbit | Left drag rotates, right drag pans, wheel zooms. Click a player to select them |
-| Free fly | Drag to look, `W A S D` to move, `R` / `F` (or `E` / `Q`) for up / down, `Shift` for fast, wheel sets the speed |
-| Follow player | Travels with the selected player (or the POV's followed player). Drag to turn around them |
-| First person | The selected player's eyes with their view angles, with their weapon in hand and the crosshair (below) |
+| POV | First person: the selected player's eyes with their view angles, with their weapon in hand and the crosshair (below) |
+| Follow | Travels with the selected player (or the POV's followed player). Drag to turn around them, wheel for the distance |
+| Free | Drag to look, `W A S D` to move, `R` / `F` (or `E` / `Q`) for up / down, `Shift` for fast, wheel sets the speed. A demo without a POV starts here, over the players' area; *Reset free camera* (Camera section) goes back there |
 
 **First-person weapon** (Graphics section: *POV weapon* and *Crosshair*, on by default, switched
-at once; `?viewmodel=off`, `?crosshair=off`). The first-person camera shows the weapon the player holds
+at once; on a local host also `?viewmodel=off`, `?crosshair=off`). The first-person camera shows the weapon the player holds
 as the game draws it: the weapon's view model (`gunModel` of its weapon file) in the hands of the
 player's character (the character script's `setViewmodel`: US Marines in desert and woodland kit, SAS, OpFor, Arab
 and the snipers' ghillie hands - the hands follow the player's body model, so the faction of
@@ -572,7 +575,7 @@ mp_strike, 12.9 → 10.4 ms on mp_crossfire, 11.0 → 8.5 ms on mp_citystreets (
 it. Chrome keeps the browser's filter: there it costs nothing measurable (a frame without any `backdrop-filter` took
 between 1 % less and 9 % more time: the run-to-run noise), and the frame's blur is the dearer one - it has to read the
 canvas' multisampled buffer, which Chrome's compositor has resolved anyway: with it a frame took 0 to 13 % longer.
-`?panelblur=css` / `?panelblur=frame` in the page's address chooses one in any browser, to compare them.
+`?panelblur=css` / `?panelblur=frame` in the page's address (a local host only) chooses one in any browser, to compare them.
 
 Maps without exported data fall back to the compass image as a ground plane, and the view
 says so.
@@ -587,7 +590,7 @@ says so.
 | Frame rate | 60 / 30 / 15 fps (GIF 15 / 10) |
 | Speed | 0.5×, 1×, 2× |
 | Quality | MP4: high / medium / low bit rate; GIF: 256 colours with or without dithering, 128, 64 colours |
-| Camera | the view's current camera mode and position (orbit, free, follow, first person) with the selected player, and Simple / Models |
+| Camera | the view's current camera mode and position (POV, follow, free) with the selected player, and Simple / Models |
 | Overlays | name labels (and bomb site letters), kill feed (with the weapon icons, as in the view), bomb / kill markers in the scene, score and timer, a title (map, mode, round) |
 | Sound | the game's sounds at the export's camera (MP4; the WebM fallback too; not GIF) |
 
@@ -626,35 +629,43 @@ a 36 s round at 1280 × 720, 30 fps takes 40-55 s. Test results:
 ## Opening a demo from a link
 
 Another website can link or redirect to the viewer so that it downloads a demo and opens it - the same as choosing the
-file with **Open demo** (`js/app/demoUrl.js`, wired in `js/app/main.js`).
-
-```
-https://tipsyspit.github.io/cod4-demo/?demoUrl=https%3A%2F%2Fexample.com%2Fdemos%2Fmatch.dm_1
-```
+file with **Open demo** (`js/app/urlParams.js` reads the address, `js/app/demoUrl.js` checks and downloads, wired in
+`js/app/main.js`). The address takes **two parameters only**:
 
 | Parameter | | |
 |---|---|---|
-| `demoUrl` | required | The full `https://` address of the `.dm_1` file, **URL-encoded** (`encodeURIComponent`) |
-| `name` | optional | The name shown in the top bar and used for exports; default: the file name of the address |
-| `autoplay` | optional | `1`: the playback starts once the demo is loaded; default `0` (paused, as after Open demo) |
-
-The parameters work after `#` as well (`…/cod4-demo/#demoUrl=…&autoplay=1`), for redirects that drop the query; if
-both are there, the query's wins. They stay in the address bar, so the page can be bookmarked or shared, and
-**Copy link** (next to Open demo, shown only for a demo that came from a link) copies it. The deep-link parameters
-work alongside: `view=2d|3d`, `t=<match time in s>`, `focus=<player name>`. Without `demoUrl` the viewer starts as
-always.
-
-Example links (the demo is a public test file of the [CoD4-DM1](https://github.com/Iswenzz/CoD4-DM1) project):
+| `d` | required for a demo | The full `http://` or `https://` address of the `.dm_1` file (URL-encoded or not) |
+| `t` | optional | The start time in seconds from the demo's start (a number ≥ 0); past the demo's end: the end, with a note |
 
 ```
-https://tipsyspit.github.io/cod4-demo/?demoUrl=https%3A%2F%2Fraw.githubusercontent.com%2FIswenzz%2FCoD4-DM1%2Fmaster%2Ffixtures%2F1.7.dm_1
-https://tipsyspit.github.io/cod4-demo/?demoUrl=https%3A%2F%2Fraw.githubusercontent.com%2FIswenzz%2FCoD4-DM1%2Fmaster%2Ffixtures%2F1.7.dm_1&name=Deathrun%20test&autoplay=1&view=2d
-https://tipsyspit.github.io/cod4-demo/#demoUrl=https%3A%2F%2Fraw.githubusercontent.com%2FIswenzz%2FCoD4-DM1%2Fmaster%2Ffixtures%2F1.7.dm_1
+https://tipsyspit.github.io/cod4-demo/?d=https://raw.githubusercontent.com/TiPSYSPiT/cod4-demo/main/demo/FPS_369611_mp_coastal_uc81.dm_1
+https://tipsyspit.github.io/cod4-demo/?d=https://raw.githubusercontent.com/TiPSYSPiT/cod4-demo/main/demo/FPS_369611_mp_coastal_uc81.dm_1&t=200
 ```
 
-**URL encoding.** `demoUrl` (and `name`) must be encoded: the demo's own `?`, `&`, `#` and `=` would otherwise
-end the parameter or start the viewer's next one. `encodeURIComponent` does it (`https://` becomes
-`https%3A%2F%2F`).
+(The demo of these examples is the repository's `demo/` folder; the local test demos are in `demos/`, which is not
+part of the repository.) Every other parameter - also the old `demo=`, `demoUrl=` (and `#demoUrl=`), `name=`, `autoplay=`,
+`view=` and `focus=` - is ignored, with a note that names the valid ones (*"Ignored: … Valid parameters:
+?d=<demo URL>&t=<seconds>"*): under the score pill with the demo, or on the start page when no demo loads. The view and
+the camera are the viewer's own choice (remembered). The address stays in the address bar, so the page can be
+bookmarked or shared, and **Copy link** (next to Open demo, shown only for a demo that came from a link) copies it.
+
+**Messages** (all as plain text - nothing of the address is read as HTML): `d=` empty, not an address, not `http://` /
+`https://` (e.g. `javascript:`), with a user name or password, an `http://` demo on the `https://` site (the browser
+blocks it: mixed content - use `https://`), an `http://` demo of another site (the page's security policy allows only
+`https:` for other sites), a host the config does not allow, the download failing (*"Download failed (HTTP 404)"*, the
+server not reachable, *"Download blocked by CORS"*, too large, too slow, cancelled), not a demo (*"Not a valid CoD4 demo
+(.dm_1) file."*); `t=` not a number, negative or without `d=` (a note - the demo starts at the beginning), past the end.
+
+**URL encoding.** A demo address with its own `?`, `&`, `#` or `=` must be encoded, or they end `d=` or start the
+next parameter: `encodeURIComponent` does it (`https://` becomes `https%3A%2F%2F`). A plain address like the examples
+works as it is.
+
+**Developer and test switches** work only when the page is served from a local development host (`localhost`,
+`127.0.0.1`, `[::1]`, `*.localhost`): `view=2d|3d` (the view a test starts in), `debug=models` (the model turntable) and
+its `body` / `head` / `pose` / `zoom` / `list` / `filter` / `lod` / `time` / `angle` / `page`, `debug` (shader checks),
+`audit`, `matinfo`, `cam=x,y,z,yaw,pitch` (the free camera), `sound=off`, `shots=server`, `maps=off`,
+`panelblur=css|frame` and the graphics overrides (`lighting`, `shadows`, `fx`, `viewmodel`, `crosshair`, `antialias`,
+`scale`, `promod`, `fov`). On the published site they are ignored like any other parameter.
 
 **CORS - the server hosting the demo must allow it.** The browser lets the viewer read a file from another site only
 if that site's answer carries `Access-Control-Allow-Origin` for `https://tipsyspit.github.io` (or `*`). Without the
@@ -666,21 +677,21 @@ header the viewer shows *"Download blocked by CORS"* and offers Open demo instea
 - S3 / R2 / other buckets: a CORS rule with `AllowedOrigins: https://tipsyspit.github.io`, `AllowedMethods: GET, HEAD`.
 
 The download sends no cookies and no referrer. A file that needs a login, or a download page (HTML) instead of the
-file itself, cannot be opened - the link must point at the `.dm_1` file.
+file itself, cannot be opened - the link must point at the `.dm_1` file. A file in Git LFS is not served by
+raw.githubusercontent.com (it serves the pointer) - keep linked demos as normal files.
 
-**Checks** (settings in `DEMO_URL_CONFIG`, `js/app/demoUrl.js`): `https://` only, no user name / password in the
-address; an optional list of allowed hosts (empty: every host - then also narrow `connect-src` in `index.html`'s
-Content-Security-Policy, which allows `https:` for the links); at most 200 MB (the `Content-Length`, and the bytes as
-they arrive); a 120 s timeout; the first bytes must be a CoD4 / CoD4X demo record, so a web page or an image stops at
-once (*"Not a valid CoD4 demo (.dm_1) file."*). The download shows its percentage (or a running bar when the server
-sends no size) and can be cancelled. The address and the name are shown as plain text only.
+**Checks** (settings in `DEMO_URL_CONFIG`, `js/app/demoUrl.js`): an optional list of allowed hosts (empty: every host -
+then also narrow `connect-src` in `index.html`'s Content-Security-Policy, which allows `https:` for the links); at most
+200 MB (the `Content-Length`, and the bytes as they arrive); a 120 s timeout; the first bytes must be a CoD4 / CoD4X
+demo record, so a web page or an image stops at once. The download shows its percentage (or a running bar when the
+server sends no size) and can be cancelled.
 
 **On the other website:**
 
 A plain link:
 
 ```html
-<a href="https://tipsyspit.github.io/cod4-demo/?demoUrl=https%3A%2F%2Fexample.com%2Fdemos%2Fmatch.dm_1"
+<a href="https://tipsyspit.github.io/cod4-demo/?d=https%3A%2F%2Fexample.com%2Fdemos%2Fmatch.dm_1&t=120"
    target="_blank" rel="noopener">Watch the demo</a>
 ```
 
@@ -689,20 +700,18 @@ A redirect (server side, e.g. PHP, or any HTTP 302 with this `Location`):
 ```php
 <?php
 $demo = 'https://example.com/demos/' . rawurlencode($file);
-header('Location: https://tipsyspit.github.io/cod4-demo/?demoUrl=' . rawurlencode($demo), true, 302);
+header('Location: https://tipsyspit.github.io/cod4-demo/?d=' . rawurlencode($demo), true, 302);
 ```
 
 The link built in JavaScript:
 
 ```js
-function viewerLink(demoUrl, { name, autoplay } = {}) {
-  const p = new URLSearchParams({ demoUrl });            // (URLSearchParams encodes like encodeURIComponent)
-  if (name) p.set('name', name);
-  if (autoplay) p.set('autoplay', '1');
+function viewerLink(d, t) {
+  const p = new URLSearchParams({ d });                  // (URLSearchParams encodes like encodeURIComponent)
+  if (t != null) p.set('t', String(t));
   return 'https://tipsyspit.github.io/cod4-demo/?' + p.toString();
 }
-// or by hand: 'https://tipsyspit.github.io/cod4-demo/?demoUrl=' + encodeURIComponent(demoUrl)
-document.querySelector('#watch').href = viewerLink('https://example.com/demos/match.dm_1', { name: 'Final, map 2' });
+document.querySelector('#watch').href = viewerLink('https://example.com/demos/match.dm_1', 200);
 ```
 
 ## What a demo contains (and does not)
@@ -1184,7 +1193,7 @@ loading indicator; no three.js). `py tools/audit/site_audit.py` reports an inlin
 **Loading info**: while the page itself loads, the drop zone shows the loading indicator (index.html's boot script: page and
 styles, fonts, the demo parser, the match analysis, the interface, the app modules - shown only when the page takes longer
 than 150 ms; a file dropped meanwhile is opened when the page is ready). A demo's load shows its steps with their times and a
-bar (`js/app/loadSteps.js`): the download (a link, `?demo=`), reading the file, parsing (its progress), the match analysis,
+bar (`js/app/loadSteps.js`): the download (a link, `?d=`), reading the file, parsing (its progress), the match analysis,
 then the 3D view's code, map geometry, lighting, map models, textures (n of m), shaders and its first frame - or the 2D map
 image; "cache" marks a step whose files came from the browser's cache. Cancel stops a download, the reading and the parsing.
 A demo that was open stays open until the new one is shown: after a Cancel, or a file that does not load, it comes back,
@@ -1300,7 +1309,8 @@ js/app/replay.js         Replay: the one playback state (time, range, selection,
 js/app/defaults.js       the defaults of the Display / Graphics options and their storage keys
 js/app/settings.js       the remembered settings' migration: the move from the old key prefix (cod4demo3d.),
                          the version steps (drops the keys whose meaning changed)
-js/app/demoUrl.js        a demo opened from a link (?demoUrl=): the checks, the download, its errors
+js/app/demoUrl.js        a demo opened from a link (?d=): the checks, the download, its errors
+js/app/urlParams.js      the page's address: only ?d= and &t= (hints for the rest), the developer switches on a local host
 js/app/moduleCheck.js    why a module did not load: the file of the chain that is missing,
                          not JavaScript or unreachable, else the broken module
 js/app/audioUnlock.js    the game sounds' audio context, made in the page's first click / key

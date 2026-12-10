@@ -1,9 +1,8 @@
 /* A demo opened from a link: another site links or redirects to the viewer with
  *
- *   ?demoUrl=<the URL-encoded https:// address of a .dm_1 file>[&name=<the name shown>][&autoplay=1]
+ *   ?d=<the http:// or https:// address of a .dm_1 file>[&t=<seconds>]       (urlParams.js)
  *
- * (the same parameters after # as well - some redirects drop the query; a query parameter wins over the hash's). The
- * file is downloaded here (fetch, streamed: progress, size limit, timeout, cancel) and handed to the same loading
+ * The file is downloaded here (fetch, streamed: progress, size limit, timeout, cancel) and handed to the same loading
  * pipeline as "Open demo" (main.js load). The server hosting the file must allow this site to read it (CORS:
  * Access-Control-Allow-Origin) - README "Opening a demo from a link". The address and the name are only ever shown as
  * text (textContent / text nodes), never as HTML. */
@@ -17,35 +16,36 @@ const DEMO_URL_CONFIG = {
   timeoutMs: 120000                // the whole download (ms)
 };
 
-const KEYS = ['demoUrl', 'name', 'autoplay'];
-
 /** a demo link's error: the message and a hint for the user (both plain text) */
 class DemoUrlError extends Error {
   constructor(message, hint, kind = 'error') { super(message); this.hint = hint; this.kind = kind; }
 }
 
-/** the link's parameters (query, else the hash) -> {demoUrl, name, autoplay} or null (no demoUrl: the app as before) */
-export function demoLinkParams(loc = location) {
-  const q = new URLSearchParams(loc.search);
-  const h = new URLSearchParams(loc.hash.replace(/^#/, ''));
-  const get = k => (q.has(k) ? q.get(k) : h.has(k) ? h.get(k) : null);
-  const raw = get('demoUrl');
-  if (raw == null) return null;
-  const out = {};
-  for (const k of KEYS) out[k] = get(k);
-  out.autoplay = out.autoplay === '1' || out.autoplay === 'true';
-  out.inHash = !q.has('demoUrl');
-  return out;
-}
+const EXAMPLE = 'e.g. ?d=https://example.com/match.dm_1&t=200';
 
-/** the demo's address, checked: absolute, https, no user name / password in it, a host the config allows -> URL; else
- *  DemoUrlError */
-export function checkDemoUrl(raw) {
-  const bad = new DemoUrlError('Invalid or non-HTTPS demo URL.',
-    'The link must contain the full, URL-encoded https:// address of a .dm_1 file, e.g. ?demoUrl=https%3A%2F%2Fexample.com%2Fmatch.dm_1.');
+/** the demo's address (?d=), checked: given, absolute, http:// or https://, no user name / password in it, a host the config
+ *  allows, and not http:// on an https:// page (the browser blocks that: mixed content) -> URL; else DemoUrlError */
+export function checkDemoUrl(raw, pageProtocol = typeof location !== 'undefined' ? location.protocol : 'https:') {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text) throw new DemoUrlError('No demo address: d= is empty.', 'Give the full http:// or https:// address of a .dm_1 file, ' + EXAMPLE + '.');
+  const shown = text.length > 80 ? text.slice(0, 77) + '...' : text;
   let url;
-  try { url = new URL(String(raw || '').trim()); } catch (err) { throw bad; }
-  if (url.protocol !== 'https:' || url.username || url.password || !url.hostname) throw bad;
+  try { url = new URL(text); } catch (err) {
+    throw new DemoUrlError('Not a valid demo address: ' + shown, 'd= must be a full http:// or https:// address of a .dm_1 file, ' + EXAMPLE + '.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new DemoUrlError('Only http:// and https:// demo addresses work, not ' + url.protocol.replace(/:$/, '') + ':.', 'Give the http:// or https:// address of a .dm_1 file, ' + EXAMPLE + '.');
+  }
+  if (url.username || url.password || !url.hostname) {
+    throw new DemoUrlError('A demo address must not contain a user name or password.', 'Give the plain address of the file, ' + EXAMPLE + '.');
+  }
+  if (url.protocol === 'http:' && pageProtocol === 'https:') {
+    throw new DemoUrlError('An http:// demo cannot load on this https:// page - the browser blocks it (mixed content).', 'Use the https:// address of the file.');
+  }
+  // (index.html's CSP: connect-src 'self' https: - an http:// address of another site is blocked)
+  if (url.protocol === 'http:' && typeof location !== 'undefined' && url.origin !== location.origin) {
+    throw new DemoUrlError('An http:// demo loads only from this site itself - the page\'s security policy blocks other http:// sites.', 'Use the https:// address of the file.');
+  }
   const allow = DEMO_URL_CONFIG.allowedHosts;
   const host = url.hostname.toLowerCase();
   if (allow.length && !allow.some(a => (a.startsWith('.') ? host === a.slice(1) || host.endsWith(a) : host === a.toLowerCase()))) {
@@ -54,11 +54,11 @@ export function checkDemoUrl(raw) {
   return url;
 }
 
-/** the name shown and used for exports: the parameter, else the last part of the address; plain text, no path, no
- *  control characters, at most 120 characters */
-export function demoName(name, url) {
-  let n = name;
-  if (!n) { try { n = decodeURIComponent(url.pathname.split('/').pop() || ''); } catch (err) { n = url.pathname.split('/').pop(); } }
+/** the name shown and used for exports: the last part of the address; plain text, no path, no control characters, at
+ *  most 120 characters */
+export function demoName(url) {
+  let n;
+  try { n = decodeURIComponent(url.pathname.split('/').pop() || ''); } catch (err) { n = url.pathname.split('/').pop(); }
   n = String(n || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/]/g, '_').trim().slice(0, 120);
   return n || 'demo.dm_1';
 }

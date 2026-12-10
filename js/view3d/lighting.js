@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { fetchData, fetchBinary } from './data.js';
 import { heldBack, holdBack, loadTextureNow } from './textures.js';
+import { devParam } from '../app/urlParams.js';
 
 const GRID_SCALE = 2 / 255;            // light grid bytes -> lighting factor (as the lightmaps: x 2)
 const OFFSET = 0x20000;
@@ -637,7 +638,7 @@ vec3 lgSpecular(vec3 N, vec3 V, vec4 spec, vec4 env, float probe, vec3 L, vec3 C
  *  {normalMap, specularMap, detailMap: THREE.Texture or null, env: [min, max, exponent, sun
  *  intensity], detailScale} or null. The specular map's image waits for Specular Lighting (setSpecular): off, lgSpecular
  *  returns before it uses the map's value - the picture is the same without the image */
-const NO_MAPS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('maps') === 'off';
+const NO_MAPS = devParam('maps') === 'off';
 /** a normal map's texture with two channels on the GPU (RG8): the file holds x in red and y in green - its blue is
  *  constant, it has no alpha - and the shaders read only .rg (lgDecode2). Half the memory of the four channels an image
  *  gets by default, the same two values; the normal maps are a map's second largest group of textures. (Set before the

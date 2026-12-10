@@ -6,6 +6,7 @@
  * ?fx=all|ambient|demo|off, ?viewmodel=off, ?crosshair=off, ?antialias=off, ?scale=75|50, ?promod=off, ?fov=85) overrides it for that
  * page. The defaults: app/defaults.js. */
 import { DEFAULTS, GRAPHICS_KEY as KEY } from '../app/defaults.js';
+import { devParam } from '../app/urlParams.js';
 
 /** key, URL parameter, values ([value, label, title]) */
 export const GRAPHICS = [
@@ -63,7 +64,7 @@ function stored() {
 /** the setting given by the page's URL, or null */
 export function urlGraphics(key) {
   if (GRAPHICS.find(g => g.key === key).url === false) return null;    // (an option without a URL parameter)
-  const v = new URLSearchParams(location.search).get(key);
+  const v = devParam(key);
   return v != null && known(key, v) ? v : null;       // (?fx=on is not a value: ignored)
 }
 

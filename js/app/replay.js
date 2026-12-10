@@ -3,9 +3,10 @@
  * options. It owns the controls bar, the timeline, the team panel and the kill & bomb feed,
  * and draws the active view (2D or 3D) on every frame. Switching views keeps all of it. */
 import { upperBound } from './match.js';
-import { ChatOverlay } from './chatOverlay.js';
+import { ChatOverlay, CHAT_MODES } from './chatOverlay.js';
 import { DamageTicker } from './damageTicker.js';
 import { damageModel } from './damage.js';
+import { DEFAULTS, CAMERA_KEY, CAMERA_MODES } from './defaults.js';
 
 const C4 = window.C4;
 const { el, clear, fmtTime, icon, jumpText } = C4.ui;
@@ -47,7 +48,10 @@ export class Replay {
     // names - a clean view over the Display and Layers switches, which keep their (remembered) values
     this.session = app.session || (app.session = {});
     this.hudHidden = !!this.session.hudHidden;
-    this.chatOn = false;
+    this.chatMode = 'off';           // Chat (T): 'off' / 'original' (CoD4's look - the default) / 'custom' (chatOverlay.js)
+    // the camera (the Cam button, C): 'fp' (POV) / 'follow' / 'free' - both views (3D: cameras.js; 2D: view2d.js centres the map);
+    // the viewer's choice is remembered (defaults.js CAMERA_KEY), else POV - a demo without a POV (no player state) starts free
+    this.camMode = this.startCam();
     // Damage (G): the POV player's hits listed at the view's right (damageTicker.js, the hits of damage.js); a demo without
     // hits: off, the button disabled
     this.damageOn = false;
@@ -63,7 +67,7 @@ export class Replay {
     this.buildTeamPanel();
     this.chat = new ChatOverlay(this, dom.viewport);
     this.ticker = new DamageTicker(this, dom.viewport);
-    this.setChat(!!this.session.chat, false);
+    this.setChat(CHAT_MODES.includes(this.session.chat) ? this.session.chat : 'original', false);
     this.setDamage(this.session.damage === true, false);
     this.setScope(-1);
   }
@@ -149,17 +153,21 @@ export class Replay {
     this.speedPop = el('div', { class: 'speed-menu', role: 'menu', 'aria-label': 'Playback speed' }, this.speedBtns);
     this.speedPop.hidden = true;
     this.shownSpeed = null;
-    // X-ray (the 3D view's X-Ray: off / players / players + names, key X) and the HUD (key H): toggles with their state
-    // as text (syncToggles)
+    // X-ray (the 3D view's X-Ray: off / players / players + names - "XRay", "XRay 1", "XRay 2" - key X) and the HUD (key H):
+    // the state is the colour (lit = on, syncToggles), the tooltip says it in words
+    // Cam (C): POV (lit) / Follow / Free - the label names the mode
+    this.camBtn = el('button', { type: 'button', class: 'pill tog cam-btn', 'aria-pressed': 'false', onclick: () => this.cycleCam() },
+      el('span', { class: 'tog-l' }, 'POV'), el('kbd', null, 'C'));
     this.xrayBtn = el('button', { type: 'button', class: 'pill tog xray-btn', 'aria-pressed': 'false', onclick: () => this.cycleXray() },
-      el('span', { class: 'tog-l' }, 'X-ray: off'), el('kbd', null, 'X'));
-    this.hudBtn = el('button', { type: 'button', class: 'pill tog hud-btn active', 'aria-pressed': 'true', title: 'The HUD over the view on / off (H)', onclick: () => this.setHudHidden(!this.hudHidden) },
+      el('span', { class: 'tog-l' }, 'XRay'), el('kbd', null, 'X'));
+    this.hudBtn = el('button', { type: 'button', class: 'pill tog hud-btn active', 'aria-pressed': 'true', title: 'HUD: on - H turns it off', onclick: () => this.setHudHidden(!this.hudHidden) },
       el('span', { class: 'tog-l' }, 'HUD'), el('kbd', null, 'H'));
-    // Chat (T): the in-game chat over the view (chatOverlay.js); Damage (G): the damage list (damageTicker.js)
-    this.chatBtn = el('button', { type: 'button', class: 'pill tog chat-btn', 'aria-pressed': 'false', onclick: () => this.setChat(!this.chatOn) },
+    // Chat (T): the in-game chat over the view (chatOverlay.js) - off / CoD4 original (lit) / custom (lit in the lighter shade);
+    // Damage (G): the damage list (damageTicker.js)
+    this.chatBtn = el('button', { type: 'button', class: 'pill tog chat-btn', 'aria-pressed': 'false', onclick: () => this.cycleChat() },
       el('span', { class: 'tog-l' }, 'Chat'), el('kbd', null, 'T'));
     this.dmgBtn = el('button', { type: 'button', class: 'pill tog dmg-btn', 'aria-pressed': 'false', onclick: () => this.setDamage(!this.damageOn) },
-      el('span', { class: 'tog-l' }, 'Damage: off'), el('kbd', null, 'G'));
+      el('span', { class: 'tog-l' }, 'Damage'), el('kbd', null, 'G'));
     this.togKey = null;
     this.timeNow = el('span', { class: 'clock-now' });
     this.timeTotal = el('small');
@@ -198,7 +206,7 @@ export class Replay {
         el('div', { class: 'clock', 'aria-live': 'off' }, this.timeNow, ' ', this.timeTotal, this.clockSub),
         this.roundInfo, this.roundBtns,
         el('span', { class: 'grow' }),
-        el('div', { class: 'view-togs' }, this.xrayBtn, this.hudBtn, this.chatBtn, this.dmgBtn),
+        el('div', { class: 'view-togs' }, this.camBtn, this.xrayBtn, this.hudBtn, this.chatBtn, this.dmgBtn),
         el('div', { class: 'speed-seg' }, this.speedBtn, this.speedPop),
         el('div', { class: 'snd' }, this.snd.mute, this.snd.vol, this.snd.val),
         el('div', { class: 'bar-r' },
@@ -393,14 +401,49 @@ export class Replay {
     this.pb.invalidate();
     this.syncToggles();
   }
-  /** the chat over the view on / off (T); remember: the choice of the user, kept for the visit (another demo starts with it) */
-  setChat(on, remember = true) {
-    this.chatOn = !!on;
-    if (remember) this.session.chat = this.chatOn;
-    this.chat.setOn(this.chatOn);
+  /** the chat over the view: 'off' / 'original' / 'custom' (a boolean: original / off); remember: the choice of the user, kept
+   *  for the visit (another demo starts with it) */
+  setChat(mode, remember = true) {
+    if (typeof mode === 'boolean') mode = mode ? 'original' : 'off';
+    this.chatMode = CHAT_MODES.includes(mode) ? mode : 'off';
+    if (remember) this.session.chat = this.chatMode;
+    this.chat.setMode(this.chatMode, remember);
     this.pb.invalidate();
     this.syncToggles();
   }
+  /** the camera to start in: the remembered choice, else POV; POV only where the demo has someone to look through */
+  startCam() {
+    let mode = DEFAULTS.camera.mode;
+    try {
+      const v = localStorage.getItem(CAMERA_KEY);
+      if (CAMERA_MODES.some(m => m[0] === v)) mode = v;
+      else if (v === 'orbit') localStorage.removeItem(CAMERA_KEY);     // (the Orbit camera is gone: POV, the default)
+    } catch (err) { /* the default */ }
+    return mode === 'fp' && !this.hasPov() ? DEFAULTS.camera.fallback : mode;
+  }
+  /** the demo has a POV: a position sample from the recorder's player state (collect.js PF.FROM_PS) */
+  hasPov() {
+    if (this.povKnown === undefined) this.povKnown = Object.values(this.d.positions || {}).some(P => P && P.flags && P.flags.some(f => f & PF.FROM_PS));
+    return this.povKnown;
+  }
+  /** the camera of both views: 'fp' / 'follow' / 'free'; user: the viewer's choice (remembered) */
+  setCamMode(mode, user = false) {
+    if (!CAMERA_MODES.some(m => m[0] === mode)) return;
+    this.camMode = mode;
+    if (user) { try { localStorage.setItem(CAMERA_KEY, mode); } catch (err) { /* not stored */ } }
+    const v3 = this.views['3d'];
+    if (v3 && v3.cams && v3.cams.mode !== mode) v3.setMode(mode);
+    this.invalidate();
+    this.syncToggles();
+  }
+  /** the Cam button and C: POV -> Follow -> Free -> POV */
+  cycleCam() {
+    const i = CAMERA_MODES.findIndex(m => m[0] === this.camMode);
+    this.setCamMode(CAMERA_MODES[(i + 1) % CAMERA_MODES.length][0], true);
+  }
+  /** the Chat button and T: off -> CoD4 original -> custom -> off */
+  cycleChat() { this.setChat(CHAT_MODES[(CHAT_MODES.indexOf(this.chatMode) + 1) % CHAT_MODES.length]); }
+  get chatOn() { return this.chatMode !== 'off'; }
   /** Damage on / off (G): the POV player's hits listed at the view's right (damageTicker.js) - only where the demo has hits
    *  (else the button is disabled); the choice is kept for the visit (a demo with hits after one without starts with it) */
   setDamage(on, remember = true) {
@@ -416,31 +459,40 @@ export class Replay {
   /** the X-ray, HUD, Chat and Damage buttons follow the state (also the Display section's X-Ray and key X) */
   syncToggles() {
     const v = this.views['3d'], on3d = !!(v && this.view === v), mode = v ? v.xrayMode : 'off';
-    const key = on3d + '|' + mode + '|' + this.hudHidden + '|' + this.chatOn + '|' + this.damageOn;
+    const key = on3d + '|' + mode + '|' + this.hudHidden + '|' + this.chatMode + '|' + this.damageOn + '|' + this.camMode;
     if (key === this.togKey) return;
     this.togKey = key;
-    const X = this.xrayBtn, text = { off: 'X-ray: off', players: 'X-ray', names: 'X-ray + names' }[mode] || 'X-ray: off';
+    const K = this.camBtn, cam = this.camMode, camName = (CAMERA_MODES.find(m => m[0] === cam) || CAMERA_MODES[0])[1];
+    K.firstChild.textContent = camName;
+    K.classList.toggle('active', cam === 'fp');
+    K.setAttribute('aria-pressed', String(cam === 'fp'));
+    K.title = { fp: 'Camera: POV - the eyes of the demo\'s player (2D: the map follows them)', follow: 'Camera: Follow - travels with the selected player (2D: the map follows them)',
+      free: 'Camera: Free - 3D: fly with W A S D, drag to look; 2D: drag and zoom the map' }[cam] + ' - C: ' +
+      CAMERA_MODES[(CAMERA_MODES.findIndex(m => m[0] === cam) + 1) % CAMERA_MODES.length][1];
+    const X = this.xrayBtn, text = { off: 'XRay', players: 'XRay 1', names: 'XRay 2' }[mode] || 'XRay';
     X.firstChild.textContent = text;
     X.disabled = !on3d;
     X.classList.toggle('active', on3d && mode !== 'off');
     X.setAttribute('aria-pressed', String(on3d && mode !== 'off'));
-    X.title = on3d ? 'X-ray: players through walls; + names: their names too (X cycles off / X-ray / X-ray + names)' : 'X-ray works in the 3D view';
+    X.title = !on3d ? 'X-ray works in the 3D view'
+      : { off: 'X-ray: off', players: 'X-ray 1: the players through walls', names: 'X-ray 2: the players and their names through walls' }[mode] +
+        ' - X cycles off / X-ray 1 / X-ray 2';
     const H = this.hudBtn;
-    H.firstChild.textContent = this.hudHidden ? 'HUD: off' : 'HUD';
     H.classList.toggle('active', !this.hudHidden);
     H.setAttribute('aria-pressed', String(!this.hudHidden));
-    const C = this.chatBtn;
-    C.firstChild.textContent = this.chatOn ? 'Chat' : 'Chat: off';
-    C.classList.toggle('active', this.chatOn);
-    C.setAttribute('aria-pressed', String(this.chatOn));
-    C.title = 'The in-game chat over the view on / off (T)' + (this.chat && this.chat.empty ? ' - no chat in this demo' : '');
+    H.title = this.hudHidden ? 'HUD: off - H turns it on' : 'HUD: on - H turns it off';
+    const C = this.chatBtn, cm = this.chatMode;
+    C.classList.toggle('active', cm !== 'off');
+    C.classList.toggle('alt', cm === 'custom');
+    C.setAttribute('aria-pressed', String(cm !== 'off'));
+    C.title = { off: 'Chat: off - T: the CoD4 original chat', original: 'Chat: CoD4 original - T: the custom chat', custom: 'Chat: custom - T: off' }[cm] +
+      (this.chat && this.chat.empty ? ' (no chat in this demo)' : '');
     const D = this.dmgBtn, amounts = this.hasHits && damageModel(this.d).amounts;
-    D.firstChild.textContent = this.damageOn ? 'Damage' : 'Damage: off';
     D.disabled = !this.hasHits;
     D.classList.toggle('active', this.damageOn);
     D.setAttribute('aria-pressed', String(this.damageOn));
     D.title = !this.hasHits ? 'No damage data in this demo'
-      : 'The damage the POV player deals, listed at the right, on / off (G): ' + (amounts ? 'per hit the damage done and the hit location'
+      : 'Damage: ' + (this.damageOn ? 'on' : 'off') + ' - G toggles. The damage the POV player deals, listed at the right: ' + (amounts ? 'per hit the damage done and the hit location'
         : 'per hit the hit location, estimated from the impact - this demo has no damage amounts');
   }
 

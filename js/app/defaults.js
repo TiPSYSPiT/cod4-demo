@@ -2,17 +2,17 @@
  * view3d.js read them here, and "Reset to defaults" (the Display and Graphics popovers) goes back to them. A saved choice wins
  * over a default; only a choice is saved (see settings.js), so a default changed here reaches everyone who never chose. */
 export const DEFAULTS = {
-  // the 3D camera at the start: 'fp' = first person of the demo's POV (the recording player, or the player they followed
-  // then); fallback: when the demo has no POV to look through (no player state in it) - the overview over the players'
+  // the camera at the start: 'fp' = POV, first person of the demo's POV (the recording player, or the player they followed
+  // then); fallback: when the demo has no POV to look through (no player state in it) - the free camera over the players'
   // area, without a message
-  camera: { mode: 'fp', fallback: 'orbit' },
+  camera: { mode: 'fp', fallback: 'free' },
   display: {
     players: 'models',       // 'models' / 'simple'
     props: 'high',           // 'high' / 'low' / 'boxes' / 'off'
     xray: 'off',             // 'off' / 'players' / 'names'
     viewLines: false,
     rings: false,
-    enemyNames: true,
+    enemyNames: false,
     killfeed: true,
     hud: true,
     items: true,
@@ -51,6 +51,8 @@ export const DISPLAY_KEYS = {
 export const VIEWER_KEYS = { fps: 'cod4demo.fps' };      // 'on' / 'off'
 export const GRAPHICS_KEY = 'cod4demo.graphics';
 export const CAMERA_KEY = 'cod4demo.camera2';     // the camera mode, stored only by the viewer's own choice
+// the camera modes, in the order the Cam button and C cycle them (both views: 3D cameras.js, 2D view2d.js centre)
+export const CAMERA_MODES = [['fp', 'POV'], ['follow', 'Follow'], ['free', 'Free']];
 
 /** a display switch: the saved choice, else the default */
 export function displaySwitch(key) {

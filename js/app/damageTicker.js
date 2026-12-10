@@ -115,9 +115,10 @@ export class DamageTicker {
       }
       this.lines(S, s, g);
       if (M.amounts) {
-        let sum = 0;
-        for (let j = g.from; j <= g.to; j++) { const h = L[S.idx[j]]; if (h.dmg != null) sum += h.dmg; }
-        const text = sum ? String(sum) : '';
+        // (an approx kill adds the health it took - the sum then "≈")
+        let sum = 0, approx = false;
+        for (let j = g.from; j <= g.to; j++) { const h = L[S.idx[j]]; if (h.dmg != null) sum += h.dmg; else if (h.approx && h.eff != null) { sum += h.eff; approx = true; } }
+        const text = sum ? (approx ? '≈' : '') + sum : '';
         if (s.tot.textContent !== text) s.tot.textContent = text;
       }
       if (prev.nextSibling !== s.node) prev.after(s.node);
@@ -143,10 +144,18 @@ export class DamageTicker {
     s.to = g.to;
   }
 
-  /** one hit: "441 torso_upper   HS ✖" */
+  /** one hit: "441 torso_upper   HS ✖"; a kill the record has no amount for (a grenade, C4, a claymore, a launcher, a car, the
+   *  knife, a direct impact - damage.js approx): the kill feed's icon of the weapon and "≈42", the victim's health it took */
   line(h) {
     const cls = 'dmg-tk-l' + (h.lethal ? ' kill' : h.head ? ' hs' : '');
     const kids = [];
+    if (h.approx) {
+      const W = window.C4.weapons, icons = h.kill && W && W.killIcons ? W.killIcons(h.kill) : null, label = icons ? icons.text : h.kind;
+      kids.push(el('span', { class: 'v', title: 'The victim\'s health the ' + h.kind + ' took (estimated: the demo has no amount for it)' }, h.eff != null && this.M.amounts ? '≈' + h.eff : ''));
+      kids.push(el('span', { class: 'p w' }, icons && icons.weapon && window.C4.ui.iconNode ? window.C4.ui.iconNode(icons.weapon, label) : label));
+      kids.push(el('span', { class: 'm' }, '✖'));
+      return el('div', { class: cls + ' approx' }, ...kids);
+    }
     if (h.dmg != null) kids.push(el('span', { class: 'v' }, String(h.dmg)));
     kids.push(el('span', { class: 'p' }, h.loc));
     const mark = (h.head ? 'HS' : '') + (h.head && h.lethal ? ' ' : '') + (h.lethal ? '✖' : '');

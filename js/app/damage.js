@@ -13,6 +13,12 @@
  *     promod_x) as it is. The weapon files: maps3d/_characters/viewmodels.json (Promod's over the stock ones)
  *   - the server's hit events the CODTV record does not hold (DemoData.hits.hits that are not exact): where the bullet went
  *     (the hit location estimated from the impact, hits.js), a headshot, the lethal one - no amount
+ *   - the kills the record has no hit for: a grenade, C4, a claymore, an RPG or a grenade launcher, a car's explosion, a
+ *     knife, a grenade's or a launcher round's direct impact (nonBulletKill) - the server makes its CODTV record only for a
+ *     bullet's hit (EV_BULLET_HIT; g_client_script_cmd_mp.cpp: weapType WEAPTYPE_BULLET and a bullet's means of death), so
+ *     the demo has no amount for them. Such a kill is one hit, "approx": its effective damage is the victim's health right
+ *     before it (exact where the demo has it, else simulated as below), its full damage unknown; Promod's x1.4 is a
+ *     bullet's only. Shown with a "≈" (the damage list, the Scoreboard tab's DMG / ADR)
  * The effective damage of a hit: min(its full damage, the victim's health right before it) - overkill does not count.
  * The victim's health before a hit:
  *   a) exact where the demo has it: the health of the player the demo shows (player state stats[0], DemoData.psHud) in the
@@ -24,8 +30,8 @@
  *      the health fell to VERY_HURT of the maximum or below ("veryHurt") - REGEN_STEP per tick up to it. Several attackers
  *      take from the same health. Damage the record does not have (grenades, melee, falls, the bomb) is not in it: there
  *      the simulation is too high until the next exact value or spawn.
- * DMG: the effective damage of the CODTV hits on enemies while a match round was live, up to its decision (without round
- * logic: every hit); team damage the same on teammates; ADR = DMG / the rounds played (combat.js roundsPlayed). A player
+ * DMG: the effective damage of the CODTV hits and the approx kills on enemies while a match round was live, up to its decision
+ * (without round logic: every hit); team damage the same on teammates; ADR = DMG / the rounds played (combat.js roundsPlayed). A player
  * the CODTV record does not cover completely (combat.js coverage): n/a.
  */
 import { upperBound } from './match.js';
@@ -47,6 +53,19 @@ const LOC_KEY = {
   right_leg_lower: 'locRightLegLower', left_leg_lower: 'locLeftLegLower', right_foot: 'locRightFoot', left_foot: 'locLeftFoot', gun: 'locGun'
 };
 const GROUP = { HEAD: 'head', NECK: 'neck', CHEST: 'chest', STOMACH: 'stomach', ARMS: 'arm', LEGS: 'leg' };
+// the weapons that do no bullet damage (their kills have no CODTV hit): grenades, C4, claymores, RPGs, grenade launchers
+// (gl_* and the *_gl_mp attachments), cars and barrels, the airstrike and the helicopter
+const NON_BULLET = /^(frag_grenade|c4|claymore|rpg|at4|gl_|concussion_grenade|flash_grenade|smoke_grenade|destructible_car|explodable_barrel|artillery|airstrike|cobra_|hind_|helicopter)|_gl_mp$/;
+
+/** a kill by a player whose damage the CODTV record cannot hold: explosives, the knife, a direct impact - not a fall, the
+ *  world, a suicide or the bomb -> 'explosive' / 'knife' / 'impact', else null */
+export function nonBulletKill(k) {
+  if (!k || k.attacker == null || k.attacker >= 64 || k.victim == null || k.victim >= 64 || k.suicide || k.world || k.falling || k.bomb) return null;
+  if (k.knife || k.mod === 'MOD_MELEE') return 'knife';
+  if (k.mod === 'MOD_IMPACT') return 'impact';
+  if (k.nade || k.car || (k.weaponName && NON_BULLET.test(k.weaponName))) return 'explosive';
+  return null;
+}
 
 const models = new WeakMap();
 
@@ -94,6 +113,17 @@ export function buildDamage(d, table) {
     for (const i of ids) { const t = hits[i].t; if (t >= k.t - KILL_AFTER && t <= k.t + KILL_BEFORE && (best < 0 || t >= hits[best].t)) best = i; }
     if (best >= 0) hits[best].lethal = true;
   }
+  // the kills without a record of their damage (nonBulletKill): one approx hit each, unless a CODTV hit of the killer on the
+  // victim was lethal (then it is that one)
+  for (const k of d.kills || []) {
+    const kind = nonBulletKill(k);
+    if (!kind) continue;
+    const ids = byPair.get(k.attacker + ':' + k.victim);
+    if (ids && ids.some(i => hits[i].lethal && hits[i].t >= k.t - KILL_AFTER && hits[i].t <= k.t + KILL_BEFORE)) continue;
+    hits.push({ t: k.t, shooter: k.attacker, victim: k.victim, raw: null, dmg: null, eff: null, hpBefore: null, hpExact: false, loc: 'none', exact: false,
+      approx: true, kind, weapon: k.weaponName || k.mod || null, kill: k, head: false, lethal: true, team: !!k.teamkill, counted: false, round: -1,
+      x: null, y: null, z: null });
+  }
   const anomalies = simulateHealth(d, hits);
   countDamage(d, hits);
   // (an exact hit is a CODTV one: in the list above already)
@@ -116,7 +146,7 @@ export function buildDamage(d, table) {
  *  (missedLife: a hit on a player the simulation had at 0 without a kill - a life it did not see; he gets full health) */
 function simulateHealth(d, hits) {
   const H = d.psHud, ev = [];
-  hits.forEach((h, i) => { if (h.dmg != null) ev.push({ t: h.t, k: 1, i }); });
+  hits.forEach((h, i) => { if (h.dmg != null || h.approx) ev.push({ t: h.t, k: 1, i }); });
   for (const k of d.kills || []) if (k.victim != null && k.victim < 64) ev.push({ t: k.t, k: 2, v: k.victim });
   for (const r of d.rounds || []) ev.push({ t: r.segStart, k: 0 });
   ev.sort((a, b) => a.t - b.t || a.k - b.k || (a.i || 0) - (b.i || 0));
@@ -151,6 +181,8 @@ function simulateHealth(d, hits) {
     // (the record has a hit, so the victim lives: a simulation at 0 missed a life - full health)
     if (s.hp <= 0) { s.hp = s.max; s.very = false; out.missedLife++; }
     h.hpBefore = s.hp;
+    // (an approx kill: the health left was its damage - the kill that follows ends the life)
+    if (h.approx) { h.eff = s.hp; s.hp = 0; s.lastHit = h.t; continue; }
     h.eff = Math.min(h.dmg, s.hp);
     s.hp = Math.max(0, s.hp - h.dmg);
     s.hurt = tick(h.t);
@@ -164,7 +196,7 @@ function simulateHealth(d, hits) {
 function countDamage(d, hits) {
   const C4 = window.C4, live = r => r.kind === 'round', roundLogic = (d.rounds || []).some(live);
   for (const h of hits) {
-    if (h.dmg == null) continue;
+    if (h.dmg == null && !h.approx) continue;
     const ri = C4.events.roundAt(d.rounds, h.t);
     h.round = ri;
     if (!roundLogic) { h.counted = true; continue; }
@@ -177,13 +209,14 @@ function countDamage(d, hits) {
 /** the model into the demo's data: the players' damage fields, the POV damage export's dealt damage, the damage events */
 function writeDamage(d, M) {
   const has = M.amounts && !M.pending, sc = d.damageScale;
-  const per = new Map(d.players.map(p => [p.client, { dmg: 0, team: 0, byRound: new Map() }]));
+  const per = new Map(d.players.map(p => [p.client, { dmg: 0, team: 0, approx: 0, byRound: new Map() }]));
   for (const h of M.hits) {
-    if (!h.exact || !h.counted || h.eff == null || h.shooter === h.victim) continue;
+    if (!(h.exact || h.approx) || !h.counted || h.eff == null || h.shooter === h.victim) continue;
     const s = per.get(h.shooter);
     if (!s) continue;
     if (h.team) { s.team += h.eff; continue; }
     s.dmg += h.eff;
+    if (h.approx) s.approx++;
     s.byRound.set(h.round, (s.byRound.get(h.round) || 0) + h.eff);
   }
   for (const p of d.players) {
@@ -192,6 +225,7 @@ function writeDamage(d, M) {
     p.teamDamage = ok ? s.team : null;
     p.damageByRound = ok ? [...s.byRound].sort((a, b) => a[0] - b[0]).map(([round, damage]) => ({ round, damage })) : null;
     p.damageUnverified = ok && !!sc && !sc.verified;
+    p.damageApprox = ok ? s.approx : 0;                // (the kills counted with the victim's health left: DMG / ADR "≈")
     p.adr = ok && p.roundsPlayed ? s.dmg / p.roundsPlayed : null;
   }
   // the POV damage export (povDamage.js): the damage the recording player dealt - full and effective - per round bucket,
@@ -201,11 +235,12 @@ function writeDamage(d, M) {
   if (pd) for (const o of [...(pd.rounds || []), pd.otherLive, pd.overview, ...(pd.opponents || [])]) if (o) { o.damageDealt = null; o.damageDealtCapped = null; }
   if (pd && has && pov != null) {
     const bucketOf = ri => (pd.rounds || []).find(b => b.round === ri) || pd.otherLive || null;
-    const add = (o, h) => { o.damageDealt = (o.damageDealt || 0) + h.dmg; o.damageDealtCapped = (o.damageDealtCapped || 0) + h.eff; };
+    // (an approx kill: its full damage unknown - the health it took for both)
+    const add = (o, h) => { o.damageDealt = (o.damageDealt || 0) + (h.dmg != null ? h.dmg : h.eff); o.damageDealtCapped = (o.damageDealtCapped || 0) + h.eff; };
     const opp = new Map((pd.opponents || []).map(o => [o.client, o]));
     let any = false;
     for (const h of M.hits) {
-      if (!h.exact || !h.counted || h.team || h.shooter !== pov || h.eff == null) continue;
+      if (!(h.exact || h.approx) || !h.counted || h.team || h.shooter !== pov || h.eff == null) continue;
       any = true;
       const b = bucketOf(h.round);
       if (b) add(b, h);

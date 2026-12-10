@@ -221,7 +221,7 @@ export const READY_UP = Object.freeze({
  * in the last colour); cg_chatHeight lines over cg_hudChatPosition (left / top), each for cg_chatTime, its last 200 ms fading; the
  * font 16 virtual units high on a screen up to 768 pixels, else 10; each line on hudcolorbar (white, 0.6 alpha, fading out over
  * its last 5 / 32) in the line's first colour x 0.25, 0.6 alpha, as wide as the text + 3 x fontWidth (12 / 8) */
-export const CHAT = Object.freeze({ x: 5, y: 204, height: 8, time: 12000, fade: 200, lineChars: 52 });
+export const CHAT = Object.freeze({ x: 5, y: 204, yScores: 110, height: 8, time: 12000, fade: 200, lineChars: 52 });
 
 /* CG_DrawFollow (cg_draw_mp.cpp:923): while the recorder watches another player - CGAME_FOLLOWING at y 20 and the player's
  * name at 36, centred (CENTER_SAFEAREA / TOP), the objective font at 1/3, white, shadowed */

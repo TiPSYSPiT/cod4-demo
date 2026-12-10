@@ -23,6 +23,7 @@
  * stacked layout of a narrow window, no frame drawn yet) and with --blur: none (prefers-reduced-transparency) nothing is
  * done either. */
 import * as THREE from 'three';
+import { devParam } from '../app/urlParams.js';
 
 /** the panels over the 3D view (index.html: one element each) - the docked layout keeps the others beside the view, and in
  *  fullscreen the player bar and the kill feed are nearly opaque, without a blur (css .viewer.fs) */
@@ -136,7 +137,7 @@ void main() {
 /** is the panels' blur drawn by the frame? ?panelblur=frame / css in the page's address says so (to compare the two, in any
  *  browser); else in Firefox (Gecko), where the browser's filter is the expensive one */
 export function frameBlurWanted() {
-  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('panelblur') : null;
+  const q = devParam('panelblur');
   if (q === 'frame') return true;
   if (q === 'css') return false;
   return typeof navigator !== 'undefined' && / Gecko\/\d/.test(navigator.userAgent);
