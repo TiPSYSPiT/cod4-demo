@@ -328,5 +328,5 @@ C4.define('demo', function (C4) {
     }
   }
 
-  C4.demo = { parseDemo, DemoError, PROTOCOL_STOCK, PROTOCOL_COD4X };
+  C4.demo = { parseDemo, DemoError };
 });
