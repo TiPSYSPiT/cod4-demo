@@ -65,6 +65,31 @@ const lower = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m =
 /** the value of a [[t, value]] list at t (null: none yet) */
 const valueAt = (list, t) => { let v = null; if (list) for (const [ct, cv] of list) { if (ct <= t) v = cv; else break; } return v; };
 
+/** the overhead names' fade (HUD.overhead): the times a player's head was seen, kept rising without repeats - a time
+ *  added in place (frames drawn while playing add at the end); at most SEEN_MAX, the oldest half dropped beyond */
+const SEEN_MAX = 16384;
+function seenAt(st, t) {
+  const a = st.seen, n = st.n;
+  let lo = 0, hi = n;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < t) lo = m + 1; else hi = m; }
+  if (lo < n && a[lo] === t) return;
+  if (n === a.length) {
+    if (n >= SEEN_MAX) { const h = n >> 1; a.copyWithin(0, h, n); st.n -= h; lo = Math.max(0, lo - h); }
+    else { const b = new Float64Array(n * 2); b.set(a); st.seen = b; }
+  }
+  const s = st.seen;
+  s.copyWithin(lo + 1, lo, st.n);
+  s[lo] = t;
+  st.n++;
+}
+/** the last time at or before t the player's head was seen, or -Infinity */
+function seenBefore(st, t) {
+  const a = st.seen;
+  let lo = 0, hi = st.n;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m + 1; else hi = m; }
+  return lo ? a[lo - 1] : -Infinity;
+}
+
 export class GameHud {
   constructor(M, table) {
     this.M = M;
@@ -93,7 +118,7 @@ export class GameHud {
     this.camera = null;                  // the view's camera (view3d.js): the waypoints and the names over the heads
     this.heads = null;                   // cl -> {x, y, z} of his j_head (view3d.js), or null
     this.sees = null;                    // (cl, from, to) -> nothing in the way (view3d.js: the world and the other players)
-    this.overhead = new Map();           // cl -> {last: the last time his head was seen} (the names' fade out)
+    this.overhead = new Map();           // cl -> the times his head was seen, rising (the names' fade out: seenBefore)
     C4.killfeed.images().then(m => { this.icons = m; if (this.onChange) this.onChange(); });
     loadHudText().then(x => { this.txt = x; if (this.onChange) this.onChange(); });
     this.prepare();
@@ -827,10 +852,8 @@ export class GameHud {
     const fadeOut = parseInt(valueAt(M.d.psHud && M.d.psHud.dvars && M.d.psHud.dvars.cg_friendlynamefadeout, t), 10) || O.fadeOutMs;
     for (const p of M.d.players) {
       if (p.client === cl || p.team !== me.team) continue;
-      const st = this.overhead.get(p.client) || { last: -Infinity };
-      if (st.at != null && t < st.at) st.last = -Infinity;            // (seeking back: the fade starts over)
-      st.at = t;
-      this.overhead.set(p.client, st);
+      let st = this.overhead.get(p.client);
+      if (!st) this.overhead.set(p.client, st = { seen: new Float64Array(256), n: 0 });
       const o = M.sampleAt(p.client, t);
       const head = o && o.age < 1000 && o.health !== 0 ? (this.heads && this.heads(p.client)) || { x: o.x, y: o.y, z: o.z + (o.prone ? 11 : o.crouch ? 40 : 60) + 4 } : null;
       let seen = false;
@@ -839,8 +862,10 @@ export class GameHud {
         const depth = -(m[2] * head.x + m[6] * head.y + m[10] * head.z + m[14]);
         seen = depth > 0 && d <= O.maxDist && (!this.sees || this.sees(cl, eye, head, p.client));
       }
-      if (seen) st.last = t;
-      const alpha = seen ? 1 : 1 - (t - st.last) / fadeOut;
+      if (seen) seenAt(st, t);
+      // (the fade from the last time at or before t the head was seen in a frame drawn - also after a step or a seek back:
+      // the same picture at the same time, whichever way the time came)
+      const alpha = seen ? 1 : 1 - (t - seenBefore(st, t)) / fadeOut;
       if (!(alpha > 0.001) || !head) continue;
       const z = head.z + O.headOffset;
       const vx = m[0] * head.x + m[4] * head.y + m[8] * z + m[12], vy = m[1] * head.x + m[5] * head.y + m[9] * z + m[13];

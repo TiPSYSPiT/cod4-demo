@@ -6,6 +6,9 @@ const CFG = C4.mapConfig;
 const PF = C4.collect.PF;
 
 export const upperBound = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= v) lo = m + 1; else hi = m; } return lo; };
+/** a dropped weapon's state the server moves by its snapshots (TR_STATIONARY, TR_INTERPOLATE, TR_PHYSICS): drawn between
+ *  two of them in 2D and 3D (view2d.js drawItems, worldWeapons.js) */
+export const BY_STATE = tr => tr === 0 || tr === 1 || tr === 8;
 const lowerBound = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m; } return lo; };
 
 /** shortest signed angle difference b - a in degrees */
@@ -61,6 +64,11 @@ export class Match {
   player(cl) { return this.players.get(cl) || null; }
   name(cl) { const p = this.player(cl); return p ? p.cleanName : (cl === 1022 ? 'World' : 'Client ' + cl); }
   color(cl) { return this.colors.get(cl) || '#a3a3ab'; }
+
+  /** the frame stepping's steps: the first snapshot after t / the last one before t (the demo's own times, d.snapTimes:
+   *  8 - 50 ms apart) -> ms, or null past the first / last */
+  snapAfter(t) { const S = this.d.snapTimes, i = S ? upperBound(S, t) : 0; return S && i < S.length ? S[i] : null; }
+  snapBefore(t) { const S = this.d.snapTimes, i = S ? lowerBound(S, t) - 1 : -1; return i >= 0 ? S[i] : null; }
 
   /** start of the segment (round) containing t */
   epochStart(t) {
@@ -126,6 +134,30 @@ export class Match {
     return o;
   }
 
+  /** where client cl was last seen alive at or before t in this round (epoch): his sample at t, else - dead, or no longer
+   *  sent - his last live row before t. The place a camera stays at while its player is gone: a pure function of (cl, t), so
+   *  a step or a seek back gives the same place as playing there. o.at: the time of that place.
+   *  -> o (a caller's scratch) or null (not seen alive yet in this round) */
+  lastSeenInto(cl, t, o) {
+    if (this.sampleInto(cl, t, o)) { o.at = t; return o; }
+    const P = this.d.positions[cl];
+    if (!P || !P.t.length) return null;
+    const ep = this.epochStart(t);
+    const i = upperBound(P.t, t) - 1;
+    // (the rows while dead are walked back once: the last answer per client is kept)
+    const C = this.seenCache || (this.seenCache = new Map()), c = C.get(cl);
+    let j;
+    if (c && c.i === i && c.ep === ep) j = c.j;
+    else {
+      for (j = i; j >= 0 && P.t[j] >= ep && (P.flags[j] & PF.DEAD); j--);
+      if (j >= 0 && P.t[j] < ep) j = -1;
+      if (c) { c.i = i; c.ep = ep; c.j = j; } else C.set(cl, { i, ep, j });
+    }
+    if (j < 0 || !this.sampleInto(cl, P.t[j], o)) return null;
+    o.at = P.t[j];
+    return o;
+  }
+
   /** trail of the last TRAIL_MS before t: segments of [x, y, z, age 0..1], broken at gaps / jumps / deaths */
   trailOf(cl, t, ms = CFG.TRAIL_MS) {
     const P = this.d.positions[cl];
@@ -136,6 +168,17 @@ export class Match {
     const segs = [];
     let seg = [], prev = null;
     const brk = () => { if (seg.length > 1) segs.push(seg); seg = []; };
+    // the tail: where the player was exactly ms before t, between the two samples around that moment (else the tail
+    // would shorten a whole sample at a time - at 0.1x a visible step every snapshot)
+    if (i > 0 && i < end && P.t[i] > from) {
+      const a = i - 1;
+      if (!(P.flags[a] & PF.DEAD) && !(P.flags[i] & PF.DEAD) && P.t[a] >= this.epochStart(t) && P.t[i] - P.t[a] <= CFG.GAP_MS &&
+          Math.hypot(P.x[i] - P.x[a], P.y[i] - P.y[a]) <= CFG.JUMP_UNITS) {
+        const f = (from - P.t[a]) / (P.t[i] - P.t[a]);
+        seg.push([P.x[a] + (P.x[i] - P.x[a]) * f, P.y[a] + (P.y[i] - P.y[a]) * f, P.z[a] + (P.z[i] - P.z[a]) * f, (t - from) / ms]);
+        prev = a;
+      }
+    }
     for (; i < end; i++) {
       if (P.flags[i] & PF.DEAD) { brk(); prev = null; continue; }
       if (prev != null) {
@@ -224,6 +267,33 @@ export class Match {
     if (!index) return '-';
     const name = this.weaponName(index, t);
     return name ? C4.weapons.label(name) : '#' + index;
+  }
+  /** grenade gr (this.grenades) in flight at t: its place on its trajectory segment (BG_EvaluateTrajectory: TR_GRAVITY,
+   *  else its base - the same place the 3D view draws its model, worldWeapons.js) into out -> out, or null before its
+   *  launch / after it went off. The path's points (gr.pts) are every 40 ms; the marker and the path's end are here */
+  grenadeAt(gr, t, out) {
+    const sg = this.grenadeSegAt(gr, t);
+    if (!sg) return null;
+    const dt = Math.max(0, (t - sg[0]) / 1000);
+    if (sg[1] === 5) { out[0] = sg[2] + sg[5] * dt; out[1] = sg[3] + sg[6] * dt; out[2] = sg[4] + sg[7] * dt - 0.5 * CFG.GRAVITY * dt * dt; }
+    else { out[0] = sg[2]; out[1] = sg[3]; out[2] = sg[4]; }
+    return out;
+  }
+  /** grenade gr's trajectory segment at t (its spin is there too, worldWeapons.js), or null before its launch / after
+   *  it went off */
+  grenadeSegAt(gr, t) {
+    const g = gr.g, S = g.segments, det = g.detonation;
+    if (!S || !S.length || t < (g.launch != null ? g.launch : g.first) || t > (det ? det.t : g.last + 50)) return null;
+    let k = S.length - 1;
+    while (k > 0 && S[k][0] > t) k--;
+    return S[k];
+  }
+  /** the number of gr.pts at or before t (the path drawn so far) */
+  grenadePtsAt(gr, t) {
+    const pts = gr.pts;
+    let n = 0;
+    while (n < pts.length && pts[n][0] <= t) n++;
+    return n;
   }
 }
 

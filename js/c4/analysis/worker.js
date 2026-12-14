@@ -4,7 +4,7 @@ C4.define('workerMain', function (C4) {
   'use strict';
 
   /** typed arrays of the positions can be transferred instead of copied: a player's columns, and the columns of the
-   *  recorder's client frames (P.archive, build.js recorderTrack) */
+   *  recorder's client frames (P.archive, build.js recorderTrack); the snapshots' times (build.js snapTimes) */
   function transferList(data) {
     const list = [];
     for (const p of Object.values(data.positions)) {
@@ -13,6 +13,7 @@ C4.define('workerMain', function (C4) {
         else for (const b of Object.values(a)) list.push(b.buffer);
       }
     }
+    if (data.snapTimes && ArrayBuffer.isView(data.snapTimes)) list.push(data.snapTimes.buffer);
     return list;
   }
 

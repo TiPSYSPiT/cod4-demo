@@ -144,7 +144,7 @@ export class Replay {
     this.scopeSel = scopeSel;
     const playBtn = el('button', { class: 'big', title: 'Play / pause (Space)', 'aria-label': 'Play / pause', onclick: () => this.pb.toggle() }, icon('play'));
     this.playBtn = playBtn;
-    // the speed: a button with the speed now and a menu of all (0.25× - 4×; keys − / +); its state follows pb.speed (frame)
+    // the speed: a button with the speed now and a menu of all (0.1× - 4×; keys − / +); its state follows pb.speed (frame)
     this.speedBtns = CFG.SPEEDS.map(s => el('button', { type: 'button', role: 'menuitemradio', 'data-speed': String(s), 'aria-checked': 'false',
       onclick: () => { this.setSpeed(s); this.speedMenu(false); } }, s + '×'));
     this.speedVal = el('span', { class: 'speed-val' }, '1×');
@@ -199,9 +199,9 @@ export class Replay {
       el('div', { class: 'ctl' },
         el('div', { class: 'play' },
           el('button', { class: 'ib', title: 'Previous round (Shift + ←)', 'aria-label': 'Previous round', onclick: () => this.stepRound(-1) }, icon('prev')),
-          el('button', { class: 'ib', title: '−5 s (←)', 'aria-label': 'Back 5 seconds', onclick: () => this.pb.seek(this.pb.t - CFG.SEEK_STEP_MS, -1) }, icon('back')),
+          el('button', { class: 'ib', title: '−5 s (←) · one snapshot: , · 0.5 s: Shift + ,', 'aria-label': 'Back 5 seconds', onclick: () => this.pb.seek(this.pb.t - CFG.SEEK_STEP_MS, -1) }, icon('back')),
           playBtn,
-          el('button', { class: 'ib', title: '+5 s (→)', 'aria-label': 'Forward 5 seconds', onclick: () => this.pb.seek(this.pb.t + CFG.SEEK_STEP_MS, 1) }, icon('fwd')),
+          el('button', { class: 'ib', title: '+5 s (→) · one snapshot: . · 0.5 s: Shift + .', 'aria-label': 'Forward 5 seconds', onclick: () => this.pb.seek(this.pb.t + CFG.SEEK_STEP_MS, 1) }, icon('fwd')),
           el('button', { class: 'ib', title: 'Next round (Shift + →)', 'aria-label': 'Next round', onclick: () => this.stepRound(1) }, icon('next'))),
         el('div', { class: 'clock', 'aria-live': 'off' }, this.timeNow, ' ', this.timeTotal, this.clockSub),
         this.roundInfo, this.roundBtns,
@@ -376,6 +376,36 @@ export class Replay {
       document.removeEventListener('keydown', this.speedClose, true);
       this.speedClose = null;
     }
+  }
+  /** frame stepping (keys , / . and Shift + , / .): the playback pauses; one snapshot back / forward (the demo's own
+   *  times, 8 - 50 ms apart), or STEP_BIG_MS on to a snapshot - never out of the current round (it stops at the round's
+   *  first and last snapshot: Shift + ← / → change rounds) nor out of the replay range -> true when the time moved */
+  stepFrame(dir, big = false) {
+    if (this.pb.playing) this.pb.toggle();
+    const M = this.match, t = this.pb.t;
+    let to;
+    if (big) {
+      const want = t + dir * CFG.STEP_BIG_MS;
+      to = dir > 0 ? M.snapAfter(want - 0.001) : M.snapBefore(want + 0.001);
+    } else to = dir > 0 ? M.snapAfter(t) : M.snapBefore(t);
+    if (to == null) return false;
+    const [lo, hi] = this.stepBounds(t);
+    to = Math.min(hi, Math.max(lo, to));
+    if (!(dir > 0 ? to > t : to < t)) return false;
+    this.pb.seek(to, dir);
+    this.pb.invalidate();
+    return true;
+  }
+  /** the first and last snapshot a step may reach from t: the round t is in (events.roundAt: its stretch from just after the
+   *  round before to its end) within the replay range, without the skipped countdowns (its own at its start; the next
+   *  round's starts at this round's last ms) */
+  stepBounds(t) {
+    const M = this.match, rounds = this.d.rounds, k = C4.events.roundAt(rounds, t);
+    let lo = this.pb.range[0], hi = this.pb.range[1];
+    if (k >= 0) { lo = Math.max(lo, rounds[k].segStart + (k ? 1 : 0)); hi = Math.min(hi, rounds[k].segEnd); }
+    for (const s of this.pb.skips) { if (lo >= s[0] && lo < s[1]) lo = s[1]; if (hi >= s[0] && hi < s[1]) hi = s[0] - 0.001; }
+    const a = M.snapAfter(lo - 0.001), b = M.snapBefore(hi + 0.001);
+    return [a != null && a <= hi ? a : lo, b != null && b >= lo ? b : hi];
   }
   /** the next slower / faster speed of the list (keys − / +) */
   stepSpeed(dir) {
@@ -885,7 +915,7 @@ export class Replay {
       this.playBtn.replaceChildren(icon(this.playing ? 'pause' : 'play'));
     }
     this.timeline.setCurrent(r);
-    this.timeline.setTime(t);
+    this.timeline.setTime(t, this.pb.playing);
     this.updateTeamPanel(t);
     this.updateBar(t, r);
     // the score pill: the rounds won up to now (the final score only on request: overview.js)

@@ -15,6 +15,7 @@ import { readLink, devParam } from './urlParams.js';
 import { VIEWER_KEYS, viewerSwitch } from './defaults.js';
 import { LoadTrack } from './loadSteps.js';
 import { buildDamage, needsWeapons } from './damage.js';
+import { FrameStepper } from './frameStep.js';
 import '../c4/ui/killfeed.js';           // C4.killfeed: the game's kill feed of the 3D view and of both video exports
 
 const C4 = window.C4;
@@ -632,7 +633,7 @@ InfoHint.onChange = refreshInfo;
 /** the info popover: the match facts (overview.js), the active view's map details, the shortcuts */
 function fillInfo(node) {
   const R = state.replay, v = R && R.view;
-  const keys = [['Space', 'Play / pause'], ['← / →', '5 s back / forward'], ['Shift + ← / →', 'Previous / next round'], ['− / +', 'Slower / faster'], ['M', 'Mute (3D)'], ['C', 'Camera: POV / Follow / Free'], ['H', 'HUD on / off'], ['T', 'Chat: off / CoD4 original / custom'], ['G', 'Damage (hits) on / off'], ['Tab', 'Hold for the scoreboard'], ['V', 'Switch 2D / 3D'], ['S / K', 'Sidebar / kill feed'], ['I / O', 'Export range start / end'], ['F', 'Fullscreen (not in the free camera)'], ['Esc', 'Close a dialog']];
+  const keys = [['Space', 'Play / pause'], ['← / →', '5 s back / forward'], [', / .', 'One snapshot back / forward (hold: repeat)'], ['Shift + , / .', '0.5 s back / forward'], ['Shift + ← / →', 'Previous / next round'], ['− / +', 'Slower / faster'], ['M', 'Mute (3D)'], ['C', 'Camera: POV / Follow / Free'], ['H', 'HUD on / off'], ['T', 'Chat: off / CoD4 original / custom'], ['G', 'Damage (hits) on / off'], ['Tab', 'Hold for the scoreboard'], ['V', 'Switch 2D / 3D'], ['S / K', 'Sidebar / kill feed'], ['I / O', 'Export range start / end'], ['F', 'Fullscreen (not in the free camera)'], ['Esc', 'Close a dialog']];
   if (v && v.key === '2d') keys.push(['Q / E', 'Rotate the map'], ['Wheel / drag', 'Zoom / pan, double-click: reset']);
   if (v && v.key === '3d') keys.push(['X', 'X-ray: off / X-ray 1 (players) / X-ray 2 (+ names)'], ['W A S D, R / F', 'Free camera: move, up / down (Shift: fast)']);
   const text = v && v.info ? v.info.text : '';
@@ -789,9 +790,11 @@ function init() {
     if (!$('details').hidden || document.querySelector('dialog[open], .modal:not([hidden])')) return false;
     return true;
   };
-  window.addEventListener('keyup', e => { if (e.code === 'Tab' && state.scores) state.scores.show(false); });
-  window.addEventListener('blur', () => { if (state.scores) state.scores.show(false); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && state.scores) state.scores.show(false); });
+  // the frame stepping held down (frameStep.js): it ends with its key, the window's focus, the page hidden
+  const stepper = new FrameStepper(() => state.replay, () => fsFlash());
+  window.addEventListener('keyup', e => { if (e.code === 'Tab' && state.scores) state.scores.show(false); stepper.stop(e.code); });
+  window.addEventListener('blur', () => { if (state.scores) state.scores.show(false); stepper.stop(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state.scores) state.scores.show(false); if (document.hidden) stepper.stop(); });
   window.addEventListener('keydown', e => {
     const R = state.replay;
     if (!R) return;
@@ -821,6 +824,9 @@ function init() {
     else if (e.code === 'KeyT' && !e.shiftKey) { e.preventDefault(); R.cycleChat(); fsFlash(); }
     else if (e.code === 'KeyC' && !e.shiftKey) { e.preventDefault(); R.cycleCam(); fsFlash(); }
     else if (e.code === 'KeyG' && !e.shiftKey) { e.preventDefault(); R.setDamage(!R.damageOn); fsFlash(); }
+    // , / . : a snapshot back / forward, with Shift STEP_BIG_MS (by the key's place: , and . sit there on the usual
+    // layouts, and Shift changes their character); held: repeated by the stepper, not by the browser's key repeat
+    else if (e.code === 'Comma' || e.code === 'Period') { e.preventDefault(); if (!e.repeat) stepper.start(e.code, e.code === 'Comma' ? -1 : 1, e.shiftKey); }
     // (− / +: by the character, the keyboard layouts put + on different keys)
     else if (e.key === '-' || e.key === '+' || e.key === '=') { e.preventDefault(); R.stepSpeed(e.key === '-' ? -1 : 1); fsFlash(); }
     else if (e.code === 'KeyI') { e.preventDefault(); R.setMark('a'); }

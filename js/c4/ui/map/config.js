@@ -55,8 +55,12 @@
       THROTTLE_MS: 250,           // "Up to current time" while playing: at most 4 updates per second
       STORE_KEY: 'cod4demo.heatmap'
     },
-    SPEEDS: [0.25, 0.5, 1, 2, 4],
+    SPEEDS: [0.1, 0.25, 0.5, 1, 2, 4],
     SEEK_STEP_MS: 5000,
+    // the frame stepping (keys , / . - one snapshot; with Shift this far, on a snapshot), held: a step at once, then after
+    // delayMs rate steps per second (Shift: bigRate) - js/app/frameStep.js
+    STEP_BIG_MS: 500,
+    STEP_REPEAT: { delayMs: 300, rate: 20, bigRate: 6 },
     // a click on a kill / bomb / event (the kill feed, the details' Events and Rounds tabs) jumps this far before it
     JUMP_BEFORE_MS: 2000,
     // team colours: CSS variables --team-blue / --team-red (styles.css), the POV's team is blue

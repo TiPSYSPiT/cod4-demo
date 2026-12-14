@@ -4,6 +4,7 @@
 import '../c4/ui/killfeed.js';                     // C4.killfeed (the dropped weapons' icons)
 import { InfoHint, fadeHint, dropHint } from '../app/infoHint.js';
 import { fetchRetry, loadImage } from '../app/retry.js';
+import { BY_STATE } from '../app/match.js';
 
 const C4 = window.C4;
 const { el, icon } = C4.ui;
@@ -11,6 +12,9 @@ const CFG = C4.mapConfig;
 
 const BOMB_TEXT = { base: 'Bomb at its start position', dropped: 'Dropped', planted: 'Planted', defused: 'Defused', exploded: 'Exploded' };
 const EF_NODRAW = 0x20;
+const GPOS = [0, 0, 0];                     // (a grenade's place now: Match.grenadeAt's scratch)
+const DASH = [4, 3];                        // (the grenade paths' dash)
+const CSAMPLE = {};                         // (the centred player's place: Match.lastSeenInto's scratch)
 const BOMB_SOURCE = { objective: 'compass objective', model: 'bomb model', 'last known': 'last known position', message: 'server message' };
 
 export class View2D {
@@ -101,7 +105,8 @@ export class View2D {
     const mode = this.R.camMode;
     if (mode !== 'fp' && mode !== 'follow') return;
     const cl = mode === 'follow' && this.R.focus != null ? this.R.focus : this.M.followedAt(t);
-    const s = cl != null ? this.M.sampleAt(cl, t) : null;
+    // (dead or no longer sent: his last place seen alive in this round - the same after a step or seek back as when played)
+    const s = cl != null ? this.M.lastSeenInto(cl, t, CSAMPLE) : null;
     if (!s) return;
     const R = this.renderer, [x, y] = R.pt(s.x, s.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -125,15 +130,16 @@ export class View2D {
       if (!o.grenadeKinds.has(gr.g.kind) || t < gr.start || t > gr.end || gr.start < ep) continue;
       const det = gr.g.detonation;
       if (!det || t < det.t) {
-        const shown = gr.pts.filter(p => p[0] <= t);
-        R.drawPath(shown.map(p => [p[1], p[2]]), gr.cfg.color, 0.85, [4, 3]);
-        const cur = shown[shown.length - 1];
-        if (cur) R.drawDot(cur[1], cur[2], gr.cfg.color, 1, 3);
+        // the path's points so far (every 40 ms), then to the grenade's exact place now: no step at slow speeds
+        const n = M.grenadePtsAt(gr, t), now = n ? M.grenadeAt(gr, t, GPOS) : null;
+        R.drawRows(gr.pts, n, now ? now[0] : null, now ? now[1] : null, gr.cfg.color, 0.85, DASH);
+        if (now) R.drawDot(now[0], now[1], gr.cfg.color, 1, 3);
+        else if (n) R.drawDot(gr.pts[n - 1][1], gr.pts[n - 1][2], gr.cfg.color, 1, 3);
       } else {
         const age = t - det.t;
         const fadeStart = gr.cfg.duration - gr.cfg.fade;
         const alpha = age < fadeStart ? 1 : Math.max(0, 1 - (age - fadeStart) / gr.cfg.fade);
-        R.drawPath(gr.pts.map(p => [p[1], p[2]]), gr.cfg.color, 0.35 * alpha, [4, 3]);
+        R.drawRows(gr.pts, gr.pts.length, null, null, gr.cfg.color, 0.35 * alpha, DASH);
         R.drawCircle(det.x, det.y, gr.cfg.radius, gr.cfg.color, 0.95 * alpha, gr.g.kind === 'smoke' ? 0.35 : 0.22);
       }
     }
@@ -209,7 +215,15 @@ export class View2D {
       if (!img || (s[13] & EF_NODRAW)) continue;
       // (the x, y of BG_EvaluateTrajectory: linear and gravity paths move by the delta, anything else lies at its base)
       const dt = s[2] === 2 || s[2] === 3 || s[2] === 5 ? Math.max(0, (t - s[3]) / 1000) : 0;
-      this.renderer.drawIcon(s[4] + s[7] * dt, s[5] + s[8] * dt, img, ic.box, this.renderer.dirAngle(s[11]), 9, 0.9);
+      let x = s[4] + s[7] * dt, y = s[5] + s[8] * dt, yaw = s[11];
+      // (a weapon the server moves state by state: between this snapshot's place and the next one's - as in 3D, worldWeapons.js)
+      const n = S[i + 1];
+      if (n && BY_STATE(s[2]) && BY_STATE(n[2]) && n[0] - s[0] <= 100 && t > s[0]) {
+        const f = (t - s[0]) / (n[0] - s[0]);
+        let dy = n[11] - s[11]; dy -= Math.round(dy / 360) * 360;
+        x += (n[4] - s[4]) * f; y += (n[5] - s[5]) * f; yaw += dy * f;
+      }
+      this.renderer.drawIcon(x, y, img, ic.box, this.renderer.dirAngle(yaw), 9, 0.9);
     }
   }
 

@@ -582,7 +582,8 @@ export class SoundSystem {
     if (!this.enabled || !this.ctx || !this.cues) return;
     const ctx = this.ctx, now = ctx.currentTime;
     const playing = !!(pb && pb.playing && pb.active !== false), speed = pb ? pb.speed || 1 : 1;
-    const audible = playing && speed >= 0.25 && speed <= 4;
+    // (0.1x too: the sounds slowed down and pitched down with it, as at every speed of the list)
+    const audible = playing && speed >= 0.1 && speed <= 4;
     if (!audible) {
       if (ctx.state === 'running') ctx.suspend().catch(() => null);
       if (this.lastT != null && Math.abs(t - this.lastT) > 1) { this.stopAll(); this.lastT = null; }

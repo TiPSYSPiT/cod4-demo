@@ -122,6 +122,7 @@ export function tracerAt(world, scripts, t) {
 }
 
 const ALL_TIME = [-Infinity, Infinity], TR_INTERPOLATE = 1;      // (TR_STATIONARY 0)
+const LERP_MS = 100;                     // (the longest gap between two states of an entity the server moves that is interpolated)
 
 /** the model with one draw per material: a destructible car is 48 surfaces of 8 materials, and 23 of them were 1100 draws in each of
  *  the frame's 6 passes. Same vertices, the indices ordered by material; cached on the model */
@@ -203,18 +204,18 @@ export class ScriptModels {
     const S = it.states;
     if (S.length) {
       // (every bullet and debris trace asks for every item: no closures, and a state that does not move is made once)
-      let r = ALL_TIME, pick = null;
+      let r = ALL_TIME, pick = null, pi = -1;
       for (const x of this.rounds) if (t >= x[0] && t < x[1]) { r = x; break; }
       if (it.spawn) {
         // a map entity: its last known state - the demo records every change while the server sends the
         // entity - unless a round started (map_restart: everything restored) while it was not sent; then
         // the first state known in the round, else the map's own
-        for (const s of S) { if (s[0] <= t) pick = s; else break; }
+        for (let j = 0; j < S.length; j++) { if (S[j][0] <= t) { pick = S[j]; pi = j; } else break; }
         let seenAtStart = false;
         for (const x of it.records) if (x[0] <= r[0] && x[1] >= r[0]) { seenAtStart = true; break; }
         if (!pick || (pick[0] < r[0] && !seenAtStart)) {
-          pick = null;
-          for (const s of S) { if (s[0] >= r[0] && s[0] < r[1]) { pick = s; break; } }
+          pick = null; pi = -1;
+          for (let j = 0; j < S.length; j++) { if (S[j][0] >= r[0] && S[j][0] < r[1]) { pick = S[j]; pi = j; break; } }
           // nothing known yet at t (first seen later in the round): the map's own state
           if (!pick || pick[0] > t) return this.spawnState(it.spawn);
         }
@@ -223,9 +224,22 @@ export class ScriptModels {
         let present = false;
         for (const x of it.records) if (t >= x[0] && t <= x[1] + 100) { present = true; break; }
         if (!present) return null;
-        for (const s of S) { if (s[0] <= t) pick = s; else break; }
+        for (let j = 0; j < S.length; j++) { if (S[j][0] <= t) { pick = S[j]; pi = j; } else break; }
       }
       if (!pick || (stFlags(pick) & EF_NODRAW) || !stModel(pick) || stModel(pick)[0] === '*') return null;
+      // (an entity the server moves snapshot by snapshot - stationary / interpolated states, the same model, the next state
+      // at most LERP_MS later and elsewhere: between the two, as the game interpolates entities; else a step at slow speeds)
+      const nx = pi >= 0 && t > pick[0] ? S[pi + 1] : null;
+      if (nx && nx[0] - pick[0] <= LERP_MS && pick[3] <= TR_INTERPOLATE && pick[12] <= TR_INTERPOLATE && nx[3] <= TR_INTERPOLATE && nx[12] <= TR_INTERPOLATE &&
+          stModel(nx) === stModel(pick) && !(stFlags(nx) & EF_NODRAW) &&
+          (nx[6] !== pick[6] || nx[7] !== pick[7] || nx[8] !== pick[8] || nx[15] !== pick[15] || nx[16] !== pick[16] || nx[17] !== pick[17])) {
+        const f = (t - pick[0]) / (nx[0] - pick[0]), origin = [0, 0, 0], angles = [0, 0, 0];
+        for (let k = 0; k < 3; k++) {
+          let d = nx[15 + k] - pick[15 + k]; d -= Math.round(d / 360) * 360;
+          origin[k] = pick[6 + k] + (nx[6 + k] - pick[6 + k]) * f; angles[k] = pick[15 + k] + d * f;
+        }
+        return { model: stModel(pick), origin, angles, solid: true };
+      }
       if (pick.still) return pick.still;
       const o = evaluateTrajectory(pick[3], pick[4], pick[5], [pick[6], pick[7], pick[8]], [pick[9], pick[10], pick[11]], t, [0, 0, 0]);
       const a = evaluateTrajectory(pick[12], pick[13], pick[14], [pick[15], pick[16], pick[17]], [pick[18], pick[19], pick[20]], t, [0, 0, 0]);

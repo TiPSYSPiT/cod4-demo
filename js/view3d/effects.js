@@ -6,6 +6,7 @@ import * as THREE from 'three';
 const C4 = window.C4;
 const CFG = C4.mapConfig;
 const MAX_LINE_VERTS = 20000;
+const GPOS = [0, 0, 0];                     // (a grenade's place now: Match.grenadeAt's scratch)
 /** the first `count` values of a dynamic attribute to the GPU (three.js uploads the whole array without a range) */
 export function upload(attr, count) {
   attr.clearUpdateRanges();
@@ -136,15 +137,18 @@ export class Effects {
       const det = gr.g.detonation;
       if (!det || t < det.t) {
         if (fp) continue;                         // (the grenade's own model flies: worldWeapons.js)
+        // the path's points so far (every 40 ms), then to the grenade's exact place now: no step at slow speeds
         let last = null;
         for (const p of gr.pts) {
           if (p[0] > t) break;
           if (last) this.lines.seg([last[1], last[2], last[3]], [p[1], p[2], p[3]], gr.cfg.color, 0.85);
           last = p;
         }
+        const now = M.grenadeAt(gr, t, GPOS);
+        if (last && now && last[0] < t) this.lines.seg([last[1], last[2], last[3]], [now[0], now[1], now[2]], gr.cfg.color, 0.85);
         if (last) {
           const m = this.grenades.next();
-          m.position.set(last[1], last[2], last[3]);
+          if (now) m.position.set(now[0], now[1], now[2]); else m.position.set(last[1], last[2], last[3]);
           m.scale.setScalar(4);
           m.material.color.set(gr.cfg.color); m.material.opacity = 1;
         }

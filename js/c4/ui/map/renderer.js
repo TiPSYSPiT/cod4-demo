@@ -367,6 +367,27 @@
       g.globalAlpha = 1;
     }
 
+    /** a path through the first n rows [t, x, y, ...] of rows, then to (hx, hy) when hx is a number - a grenade's
+     *  flight so far: no arrays made per frame */
+    drawRows(rows, n, hx, hy, color, alpha, dash) {
+      const head = typeof hx === 'number';
+      if (n + (head ? 1 : 0) < 2) return;
+      const g = this.ctx, m = this.matrix();
+      g.globalAlpha = alpha;
+      g.strokeStyle = color;
+      g.lineWidth = 1.6;
+      if (dash) g.setLineDash(dash);
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const r = rows[i], X = m.a * r[1] + m.c * r[2] + m.e, Y = m.b * r[1] + m.d * r[2] + m.f;
+        if (i) g.lineTo(X, Y); else g.moveTo(X, Y);
+      }
+      if (head) g.lineTo(m.a * hx + m.c * hy + m.e, m.b * hx + m.d * hy + m.f);
+      g.stroke();
+      if (dash) g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
+
     drawCircle(x, y, radiusWorld, color, alpha, fill) {
       const g = this.ctx;
       const r = Math.max(3, radiusWorld * this.scale);

@@ -173,6 +173,7 @@ C4.define('collect', function (C4) {
       issues: [],
       firstTime: null, lastTime: null,
       snapshots: 0,
+      snapTimes: new Int32Array(4096), snapN: 0,   // every snapshot's server time (frame stepping: build.js snapTimes)
       povTimeline: [],              // {t, client} changes of the followed client
       // player state of the followed client whenever health / damage counter / client / pm type /
       // weapon changes: {t, client, health (stats[0]), damageEvent, damageYaw, damageCount, pmType, weapon}
@@ -311,6 +312,8 @@ C4.define('collect', function (C4) {
         if (c.firstTime === null) c.firstTime = t;
         c.lastTime = t;
         c.snapshots++;
+        if (c.snapN === c.snapTimes.length) { const a = new Int32Array(c.snapTimes.length * 2); a.set(c.snapTimes); c.snapTimes = a; }
+        c.snapTimes[c.snapN++] = t;
         // commands of the gamestate message carry time 0: move them to the first snapshot
         doClients(snap, decoder, t);
         doPlayerState(snap, t);

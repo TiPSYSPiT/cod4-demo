@@ -1028,7 +1028,15 @@ export class View3D {
     const M = this.M, t = this.t;
     const cl = this.R.focus != null ? this.R.focus : M.followedAt(t);
     const s = cl != null ? M.sampleAt(cl, t) : null;
-    if (!s || s.age > C4.mapConfig.STALE_MS) return { cl, target: null };
+    if (!s || s.age > C4.mapConfig.STALE_MS) {
+      // (gone - dead or no longer sent: the camera stays at his last place seen alive in this round, his eye and view there -
+      // the same place after a step or seek back as when played there)
+      const h = cl != null ? M.lastSeenInto(cl, t, this.heldSample || (this.heldSample = {})) : null;
+      const A = this.viewmodel.anim;
+      const hold = h ? { pos: new THREE.Vector3(h.x, h.y, h.z), eye: new THREE.Vector3(h.x, h.y, h.z + (A ? A.eyeHeight(cl, h.at, h) : EYE[stanceOf(h)])),
+        yaw: h.yaw, pitch: h.pitch, roll: 0 } : null;
+      return { cl, target: null, hold };
+    }
     const pos = new THREE.Vector3(s.x, s.y, s.z);
     // the eye: the recorder's view height, else the stance's moving as the game moves it; in first person
     // the landing dip (viewanim.js)
@@ -1087,10 +1095,10 @@ export class View3D {
     const mode = this.cams.mode;
     let hideClient = null, hudClient = null;       // (the HUD also while the player seen in first person is dead)
     if (mode === 'follow' || mode === 'fp') {
-      const { cl, target } = this.cameraTarget();
+      const { cl, target, hold } = this.cameraTarget();
       this.camTargeted = !!target;               // (the camera had a player to place it: loop's shadow clock)
       if (mode === 'fp') hudClient = cl;
-      if (this.cams.tick(dt, target)) this.needsRender = true;
+      if (this.cams.tick(dt, target || hold)) this.needsRender = true;
       const name = cl != null ? this.M.name(cl) : null;
       const msg = !target ? (name ? name + ' is not visible at this time (dead or not sent by the server)' : 'Select a player to follow') : null;
       // a message (nobody to follow / not visible) stays; the plain help fades like the others

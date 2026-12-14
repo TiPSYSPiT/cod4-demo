@@ -21,9 +21,9 @@ import { objectLighting, setObjectLighting, gridLit } from './lighting.js';
 import { SHADOW_LAYER } from './shadows.js';
 import { evaluateTrajectory } from './scriptModels.js';
 import { weaponModelName, isPromod } from './actors.js';
+import { BY_STATE } from '../app/match.js';
 
 const EF_NODRAW = 0x20;
-const GRAVITY = 800;                     // g_gravity (the grenades' TR_GRAVITY)
 const HOLD_MS = 120;                     // a record stays drawn this long past its last snapshot
 // the LOD distance of a scene entity is the eye's distance times the view's zoom: tan(fov_y / 2) x this (R_UpdateLodParms,
 // gfx_d3d/r_scene.cpp:1357: invFovScale = refdef->tanHalfFovY * 2.118673086166382; ramp.scale = r_lodScale* x invFovScale,
@@ -89,9 +89,10 @@ export class WorldWeapons {
         if (!name) continue;
         evaluateTrajectory(s[2], s[3], 0, [s[4], s[5], s[6]], [s[7], s[8], s[9]], t, pos);
         ang[0] = s[10]; ang[1] = s[11]; ang[2] = s[12];
-        // (a weapon the server moves state by state: between this snapshot's place and the next one's)
+        // (a weapon the server moves state by state - interpolated, physics, or lying and nudged from snapshot to snapshot:
+        // between this snapshot's place and the next one's; else a step at slow speeds)
         const n = S[i + 1];
-        if (n && (s[2] === 1 || s[2] === 8) && n[0] - s[0] <= 100 && t > s[0]) {
+        if (n && BY_STATE(s[2]) && BY_STATE(n[2]) && n[0] - s[0] <= 100 && t > s[0]) {
           const f = (t - s[0]) / (n[0] - s[0]);
           for (let k = 0; k < 3; k++) { pos[k] += (n[4 + k] - s[4 + k]) * f; let d = n[10 + k] - s[10 + k]; d -= Math.round(d / 360) * 360; ang[k] += d * f; }
         }
@@ -101,17 +102,9 @@ export class WorldWeapons {
     // the grenades in flight
     if (this.projectiles) {
       for (const gr of this.grenades) {
-        const g = gr.g, det = g.detonation;
-        const start = g.launch != null ? g.launch : g.first;
-        if (t < start || t > (det ? det.t : g.last + 50)) continue;
-        const name = this.projectiles[g.weapon];
-        if (!name) continue;
-        let k = g.segments.length - 1;
-        while (k > 0 && g.segments[k][0] > t) k--;
-        const sg = g.segments[k];
-        const dt = Math.max(0, (t - sg[0]) / 1000);
-        if (sg[1] === 5) { pos[0] = sg[2] + sg[5] * dt; pos[1] = sg[3] + sg[6] * dt; pos[2] = sg[4] + sg[7] * dt - 0.5 * GRAVITY * dt * dt; }
-        else { pos[0] = sg[2]; pos[1] = sg[3]; pos[2] = sg[4]; }
+        const name = this.projectiles[gr.g.weapon];
+        if (!name || !this.M.grenadeAt(gr, t, pos)) continue;
+        const sg = this.M.grenadeSegAt(gr, t);
         if (sg.length > 8) {
           // the spin: apos TR_LINEAR (degrees per second), else its base
           const at = Math.max(0, (t - sg[9]) / 1000), lin = sg[8] === 2;

@@ -969,7 +969,8 @@ void main() {
     this.models.length = 0;
     this.sims = 0;
     if (this.paths.size > 30000) this.paths.clear();
-    t = Math.floor(t);
+    // (t as it is, with its fraction: the spawns and their seeds come from the effects' own whole-ms times, the motion from
+    // t - a whole ms here would move the particles in 1 / 2 ms steps at 0.1x)
     if (opts.ambient !== false) for (const eff of this.effects) this.effect(eff, t, 0);
     if (opts.demo !== false) {
       for (const eff of this.lasting) this.effect(eff, t, 0);

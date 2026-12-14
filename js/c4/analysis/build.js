@@ -614,6 +614,13 @@ C4.define('build', function (C4) {
       start: d.start != null ? rel(d.start) : null });
     // (only while the main map is loaded: after a map change the positions belong to another map)
     const onMainMap = t => t != null && t >= mapWindow.start && t < mapWindow.end;
+    /** the snapshots' times on the main map, relative, each once and rising */
+    const snapTimesOf = (abs, n, rel, keep) => {
+      const out = new Int32Array(n);
+      let m = 0;
+      for (let i = 0; i < n; i++) { const t = rel(abs[i]); if (keep(t) && (m === 0 || t > out[m - 1])) out[m++] = t; }
+      return out.slice(0, m);
+    };
     for (const key of col.grenadeOrder) {
       const g = col.grenades.get(key);
       if (!onMainMap(rel(g.first))) continue;
@@ -787,6 +794,9 @@ C4.define('build', function (C4) {
       // fire events seen per client (the POV / followed player: player state ring; others: while in the
       // POV's snapshots) - "shots fired (seen)": {client: [t, ...]}
       shotsSeen: Object.fromEntries([...relTimes(col.shots)].map(([cl, a]) => [cl, a])),
+      // the time of every snapshot on the main map, relative, rising (Int32Array): the frame stepping's steps (Match.snapAfter /
+      // snapBefore) - 8, 10, 20 or 50 ms apart by the server (sv_fps 125 / 100 / 50 / 20)
+      snapTimes: snapTimesOf(col.snapTimes, col.snapN, rel, onMainMap),
       // 3D viewer: the effects the demo records for the 3D view (fx.js): bullet impacts and scripted
       // effects (rows as in collect.js, t relative) and the effect names (CS_EFFECT_NAMES + id) of the main map
       // 3D viewer: the map's script entities (collect.js onScriptEntity): one record per appearance,

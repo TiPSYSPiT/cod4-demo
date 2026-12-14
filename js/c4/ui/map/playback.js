@@ -245,10 +245,10 @@
     }
     /** the playback time: the bar is drawn again only when its picture changes (drawKey) - on a 20 min match the head moves
      *  a pixel about every second at 1x, and every frame drew the whole bar (a third of the 2D view's script) */
-    setTime(t) {
-      // (while the time moves: skipped when the key is the same; once it stands - paused, a seek - drawn at that exact time,
-      // so a bar at rest is the same picture as before)
-      const moving = t !== this.t;
+    setTime(t, playing = true) {
+      // (while the time moves - playing: skipped when the key is the same; once it stands - paused, a seek or a frame step
+      // while paused - drawn at that exact time, so a bar at rest is the same picture however the time got there)
+      const moving = playing && t !== this.t;
       this.t = t;
       if (this.drawn != null && this.size && (moving ? this.drawKey(t) === this.drawn : this.drawnAt === t)) { this.valueTextAt(t); return; }
       this.draw();
