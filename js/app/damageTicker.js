@@ -4,7 +4,9 @@
  * group stays TICKER_TIME of demo time after its last hit and fades out in TICKER_FADE (the game's kill feed:
  * con_gameMsgWindow0MsgTime / FadeOutTime); the list starts empty at each round's start. Per group the victim in its team's
  * colour and the damage summed (where the demo has amounts), per hit the full damage and the game's hit location
- * ("441 torso_upper"; damage.js), a headshot in yellow with "HS", the hit that killed in red with "✖". A demo without
+ * ("441 torso_upper"; damage.js), a headshot in yellow with "HS", the hit that killed in red with "✖" - and where that hit
+ * took more than its record ("61 → 100": the victim's health before it was exact and he died - a bullet that went through him
+ * and hit him again, whose second hit the record does not have; damage.js, the effective damage) both. A demo without
  * amounts: the hit location alone (estimated from the impact, hits.js) and a note saying so.
  * In step with the playback - a seek, a round jump, every speed: the list is worked out from the time and the POV player
  * each frame, and the page's elements are only touched where it changed (a group added, a hit appended, a group gone, a
@@ -18,6 +20,9 @@ const C4 = window.C4;
 const { el } = C4.ui;
 
 export const TICKER_GROUPS = 4, TICKER_LINES = 6, TICKER_TIME = 5000, TICKER_FADE = 500;
+/** the health a recorded lethal hit took where that is more than its record (damage.js: exact health before it - the effective
+ *  damage) -> the health, else null */
+const took = h => (h.lethal && h.hpExact && h.dmg != null && h.eff != null && h.eff > h.dmg ? h.eff : null);
 
 export class DamageTicker {
   /** replay: the Replay; stage: the element over the view (#viewport) */
@@ -117,7 +122,7 @@ export class DamageTicker {
       if (M.amounts) {
         // (an approx kill adds the health it took - the sum then "≈")
         let sum = 0, approx = false;
-        for (let j = g.from; j <= g.to; j++) { const h = L[S.idx[j]]; if (h.dmg != null) sum += h.dmg; else if (h.approx && h.eff != null) { sum += h.eff; approx = true; } }
+        for (let j = g.from; j <= g.to; j++) { const h = L[S.idx[j]]; if (h.dmg != null) sum += Math.max(h.dmg, took(h) || 0); else if (h.approx && h.eff != null) { sum += h.eff; approx = true; } }
         const text = sum ? (approx ? '≈' : '') + sum : '';
         if (s.tot.textContent !== text) s.tot.textContent = text;
       }
@@ -156,7 +161,9 @@ export class DamageTicker {
       kids.push(el('span', { class: 'm' }, '✖'));
       return el('div', { class: cls + ' approx' }, ...kids);
     }
-    if (h.dmg != null) kids.push(el('span', { class: 'v' }, String(h.dmg)));
+    const more = took(h);
+    if (more != null) kids.push(el('span', { class: 'v', title: 'The record has ' + h.dmg + '; the victim had ' + more + ' health left and died: the hit took all of it (most likely the bullet went through him and hit him again - the record has the first hit only)' }, h.dmg + ' → ' + more));
+    else if (h.dmg != null) kids.push(el('span', { class: 'v' }, String(h.dmg)));
     kids.push(el('span', { class: 'p' }, h.loc));
     const mark = (h.head ? 'HS' : '') + (h.head && h.lethal ? ' ' : '') + (h.lethal ? '✖' : '');
     if (mark) kids.push(el('span', { class: 'm' }, mark));

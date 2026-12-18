@@ -459,7 +459,21 @@ C4.define('build', function (C4) {
       return { t, client: r[1], event: r[2], weapon: w, label: w ? W.label(w) : null };
     }).filter(e => e.t >= mapWindow.start && e.t < mapWindow.end);
     // (team: shooter and victim on the same side at the hit - the team kill's rule; friendly fire on: the hit is in the demo)
-    const codtvHits = (col.codtvHits || []).map(h => {
+    // (the CODTV hits not sure by their shot's start - collect.js codtvUnsure: kept where the victim's own player state shows
+    // the damage in that snapshot: his health drops there, or his damage counter moves there or in the next one (it can follow
+    // a snapshot later) - psHud rows: t, client, health, max, ident, damageEvent ...)
+    const psDamaged = (() => {
+      const a = col.psHud || [], N = 17, n = Math.floor(a.length / N), set = new Set();
+      for (let i = 1; i < n; i++) {
+        const r = i * N, q = r - N;
+        if (a[r + 1] !== a[q + 1]) continue;
+        if (a[r + 2] < a[q + 2] || a[r + 5] !== a[q + 5]) set.add(a[r] + ':' + a[r + 1]);
+        if (a[r + 5] !== a[q + 5]) set.add(a[q] + ':' + a[q + 1]);
+      }
+      return set;
+    })();
+    const confirmed = (col.codtvUnsure || []).filter(h => psDamaged.has(h.t + ':' + h.victim));
+    const codtvHits = (confirmed.length ? (col.codtvHits || []).concat(confirmed).sort((a, b) => a.t - b.t) : (col.codtvHits || [])).map(h => {
       const t = rel(h.t), aSide = teams.rawSideAt(h.shooter, t);
       return Object.assign({}, h, { t, weapon: weaponName(h.weapon, t), team: (aSide === 1 || aSide === 2) && aSide === teams.rawSideAt(h.victim, t) });
     }).filter(h => h.t >= mapWindow.start && h.t < mapWindow.end);
@@ -846,13 +860,15 @@ C4.define('build', function (C4) {
       hitMarks: (col.hitMarks || []).map(h => Object.assign({}, h, { t: rel(h.t), fadeStart: h.fadeStart ? rel(h.fadeStart) : 0,
         scaleStart: h.scaleStart ? rel(h.scaleStart) : 0 })),
       // 3D viewer: the recorder's HUD state per snapshot (collect.js psHud): health, maxHealth, ident (the player
-      // under the crosshair), damage event / yaw / pitch / count / duration, flinch, cursor hint + string, offhandSecondary
+      // under the crosshair), damage event / yaw / pitch / count / duration, flinch, cursor hint + string, offhandSecondary;
+      // the movement type and otherFlags (bytes: the viewer's Player HP - whose state it is, alive or not)
       psHud: (() => {
-        const a = col.psHud || [], N = 15, n = Math.floor(a.length / N);
+        const a = col.psHud || [], N = 17, n = Math.floor(a.length / N);
         const keys = ['client', 'health', 'maxHealth', 'ident', 'damageEvent', 'damageYaw', 'damagePitch', 'damageCount', 'damageDuration',
-          'flinch', 'hint', 'hintString', 'offhandSecondary', 'mantle'];
+          'flinch', 'hint', 'hintString', 'offhandSecondary', 'mantle', 'pmType', 'otherFlags'];
+        const bytes = new Set(['pmType', 'otherFlags']);
         const o = { t: new Int32Array(n) };
-        for (const k of keys) o[k] = new Int16Array(n);
+        for (const k of keys) o[k] = bytes.has(k) ? new Uint8Array(n) : new Int16Array(n);
         for (let i = 0; i < n; i++) { const r = i * N; o.t[i] = rel(a[r]); keys.forEach((k, j) => { o[k][i] = a[r + 1 + j]; }); }
         // the server's HUD (hud.js): per row its state (ref), a state the elements of start[i] .. start[i + 1] in ids, the
         // elements flat (stride: C4.delta.HUD_INDEX); t0 turns their server times into the replay's. The config strings they

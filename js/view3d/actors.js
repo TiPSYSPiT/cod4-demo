@@ -25,7 +25,7 @@ const HEIGHT = { stand: 72, crouch: 50 };
 const AIM_LEN = 90;
 
 const D2R = Math.PI / 180;
-const FOCUS_COLOR = new THREE.Color(0xff8a1f);   // the selected player's X-Ray silhouette (the accent)
+const FOCUS_COLOR = new THREE.Color(0xff8a1f);   // the selected player's X-Ray colour (the accent)
 /** CoD view angles -> unit forward vector (pitch > 0 looks down) */
 export function forward(yaw, pitch, out = new THREE.Vector3()) {
   const cp = Math.cos(pitch * D2R);
@@ -514,13 +514,18 @@ export class Actors {
 
   /** HTML labels above the heads (after the camera moved) */
   /** X-Ray (xray.js): the living players as drawn now - not a last known position, not the first-person
-   *  camera's own player; the selected one in the accent colour -> [{cl, root, color, z}] */
+   *  camera's own player; the selected one in the accent colour -> [{cl, root, color, z}] (the same list and entries
+   *  each frame: no allocations) */
   xrayTargets(hideClient, focus) {
-    const out = [];
+    const out = this.xrayList || (this.xrayList = []), pool = this.xrayPool || (this.xrayPool = []);
+    out.length = 0;
     for (const it of this.items.values()) {
       if (!it.visible || it.stale || it.cl === hideClient) continue;
       const root = it.modelShown && it.char ? it.char.group : it.body;
-      if (root.visible) out.push({ cl: it.cl, root, color: it.cl === focus ? FOCUS_COLOR : it.color, z: it.pos.z });
+      if (!root.visible) continue;
+      const e = pool[out.length] || (pool[out.length] = {});
+      e.cl = it.cl; e.root = root; e.color = it.cl === focus ? FOCUS_COLOR : it.color; e.z = it.pos.z;
+      out.push(e);
     }
     return out;
   }

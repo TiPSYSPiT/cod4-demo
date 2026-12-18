@@ -16,7 +16,7 @@ import { GRAPHICS, graphics, urlGraphics, setGraphics } from './graphics.js';
 import { DEFAULTS, DISPLAY_KEYS, CAMERA_KEY, displaySwitch, clearOptions } from '../app/defaults.js';
 import { R_ZNEAR, setCgFov, getCgFov } from './pov.js';
 import { MatInfo } from './matinfo.js';
-import { XRay, XRAY_MODES } from './xray.js';
+import { XRay, XRAY_MODES, XRAY_LOOKS } from './xray.js';
 import { Sky } from './sky.js';
 import { FxSystem, shotTracer } from './fx.js';
 import { ScriptModels } from './scriptModels.js';
@@ -29,6 +29,7 @@ import { GameHud } from './hud.js';
 import { ScrPlace } from './scrPlace.js';
 import { HudFrame } from './hudFrame.js';
 import { InfoHint, fadeHint, holdHint, dropHint } from '../app/infoHint.js';
+import { HP_STYLES } from '../app/hpOverlay.js';
 import { PanelBlur } from './panelBlur.js';
 import { devParam } from '../app/urlParams.js';
 
@@ -210,6 +211,8 @@ export class View3D {
     this.xray = new XRay(this.renderer);
     this.buildToolbar();
     this.setXray(stored(K.xray) || DISPLAY.xray);
+    this.setXrayLook(stored(K.xrayLook) || DISPLAY.xrayLook);
+    this.setXrayFade(displaySwitch('xrayFade'));
     this.setKillfeed(displaySwitch('killfeed'));
     this.setItems(displaySwitch('items'));
     this.setCasings(displaySwitch('casings'));
@@ -578,6 +581,24 @@ export class View3D {
     r.compile(part, camera, scene);
     return Promise.resolve();
   }
+  /** the X-Ray's programs (both looks on the players' meshes, the glow's passes - xray.js warmPairs) that no warm-up has
+   *  compiled yet, by material and object kind: compiled with the scene's, so turning the X-Ray on does not stop the first
+   *  X-Ray frame for them (Chrome: 0.17 - 0.2 s) */
+  compileXray(parallel) {
+    const r = this.renderer, done = this.xrayDone || (this.xrayDone = new Set()), list = [];
+    for (const [o, m] of this.xray.warmPairs(this.actors.xrayTargets(null, null))) {
+      const k = m.id + '|' + objectKind(o);
+      if (!done.has(k)) { done.add(k); list.push([o, m]); }
+    }
+    if (!list.length) return Promise.resolve();
+    // (compile() takes each object's material as it walks: each one swapped in for its turn, then back; no lights and no
+    // fog - the X-Ray draws a player on his own, and three.js builds its programs for that)
+    const part = new THREE.Object3D();
+    part.traverse = fn => { for (const [o, m] of list) { const was = o.material; o.material = m; try { fn(o); } finally { o.material = was; } } };
+    if (parallel) return r.compileAsync(part, this.camera);
+    r.compile(part, this.camera);
+    return Promise.resolve();
+  }
   /** the compiled programs' first use ahead of their first draw, a few ms per task: three.js reads a program's uniforms and
    *  attributes when a frame first draws with it (onFirstUse), and the browser waits there for the program's link - Firefox:
    *  13 programs, 292 ms of the 612 ms frame after a seek to a quarter of FPS_368206_mp_crash_9x6H; Chrome 0.28 s of the
@@ -611,6 +632,7 @@ export class View3D {
           if (parallel) await this.compileNew(scene, camera, true).catch(() => null);
           else this.renderer.compile(scene, camera);
         }
+        if (parallel) await this.compileXray(true).catch(() => null); else this.compileXray(false);
         // (without the extension: the compiles are queued - waited for without blocking before a gated frame)
         if (!parallel && gate) await this.gpuIdle();
         // (the new programs' first use: before the gated frame; else in the background, when they are linked)
@@ -660,6 +682,8 @@ export class View3D {
       switchRow('Game sounds', this.soundBtn, { title: 'The game\'s sounds with the replay: shots, impacts, footsteps, explosions, the announcer (heard at the camera)', small: this.soundNote }),
       el('label', { class: 'sw' }, el('span', { class: 'sw-l' }, 'Volume'), this.soundVol));
     this.xraySel = el('select', { onchange: e => this.setXray(e.target.value, true) }, ...XRAY_MODES.map(([v, label]) => el('option', { value: v }, label)));
+    this.xrayLookSel = el('select', { onchange: e => this.setXrayLook(e.target.value, true) }, ...XRAY_LOOKS.map(([v, label]) => el('option', { value: v }, label)));
+    this.xrayFadeBox = el('input', { type: 'checkbox', onchange: e => this.setXrayFade(e.target.checked, true) });
     this.killfeedBox = el('input', { type: 'checkbox', onchange: e => this.setKillfeed(e.target.checked, true) });
     this.tracersBox = el('input', { type: 'checkbox', onchange: e => this.setTracers(e.target.checked, true) });
     this.itemsBox = el('input', { type: 'checkbox', onchange: e => this.setItems(e.target.checked, true) });
@@ -667,6 +691,10 @@ export class View3D {
     this.switchBoxes = {};
     for (const k of ACTOR_SWITCHES) this.switchBoxes[k] = el('input', { type: 'checkbox', onchange: e => this.setActorSwitch(k, e.target.checked, true) });
     this.hudBox = el('input', { type: 'checkbox', onchange: e => this.setHud(e.target.checked, true) });
+    // Player HP (the Replay's: hpOverlay.js - also shown in 2D)
+    this.hpBox = el('input', { type: 'checkbox', checked: this.R.hp.on, onchange: e => this.setPlayerHp(e.target.checked, true) });
+    this.hpStyleSel = el('select', { onchange: e => this.setPlayerHpStyle(e.target.value, true) },
+      ...HP_STYLES.map(([v, label]) => el('option', { value: v, selected: v === this.R.hp.style ? 'selected' : null }, label)));
     // sound wanted (the default) starts with the first click / key / touch in the page - opening a demo,
     // play, the timeline (a dropped file is no user gesture for the browsers: then the next click)
     const arm = () => { if (this.soundWanted && this.sound && this.visible && (!this.sound.enabled || !this.sound.ctx || this.sound.ctx.state !== 'running')) this.setSound(true); this.syncSoundHint(); };
@@ -708,13 +736,17 @@ export class View3D {
       { key: 'display', title: 'Display', hint: '3D only', icon: 'sliders', node: el('div', { class: 'pop-body' },
         el('div', { class: 'grp' },
           selectRow('Players', this.playersSel, 'Player display: capsules, or the real character models (body and head from the demo, animated with the game\'s animations)'),
-          selectRow('X-Ray', this.xraySel, 'Living players behind walls and props as a translucent silhouette in the team colour, the selected player in orange (key X cycles). "Players + names" also shows every name - a player out of sight gets his name on a badge with the team shape (▲ / ◆) - and keeps overlapping names apart'),
+          selectRow('X-Ray', this.xraySel, 'Living players behind walls and props in the team colour, the selected player in orange (key X cycles). "Players + names" also shows every name - a player out of sight gets his name on a badge with the team shape (▲ / ◆) - and keeps overlapping names apart'),
+          selectRow('X-Ray look', this.xrayLookSel, 'Glow: a glow in the team colour around the hidden parts of a player, never over a player. Silhouette: a see-through silhouette in the team colour over them'),
+          switchRow('X-Ray centre fade', this.xrayFadeBox, { title: 'The X-Ray fades near the middle of the view, where the player aims, so it does not cover an enemy there' }),
           this.propsRow,
           switchRow('View lines', this.switchBoxes.viewLines, { title: 'A line from each player\'s eyes along the view (the real pitch), in the team colour' }),
           switchRow('Player rings', this.switchBoxes.rings, { title: 'A ring in the team colour at the feet of each player model (Players: Models)' }),
           switchRow('Enemy names', this.switchBoxes.enemyNames, { title: 'The enemies\' names over their heads (enemies of the player in first person, else of the selected player, else of the player the demo follows). Off: as in the game, only teammates are named; the selected / hovered player and X-Ray\'s "Players + names" keep theirs' }),
           switchRow('Kill feed', this.killfeedBox, { title: "The game's kill feed, lower left in every camera: the obituaries and the server's messages, " + C4.killfeed.WINDOWS[0].time / 1000 + ' s each, friend and enemy from the view of the player seen' }),
           switchRow('Game HUD', this.hudBox, { title: "First person: the game's HUD (Promod's layout, placed as the game places it) - the minimap, ammo and grenades, the round timer and the alive counts, the hit marker, the hints, the server's messages, the teammates' names over their heads, the damage arcs, the low health and flashbang overlays, the grenade warning, the chat, Promod's ready-up panel and \"Following\"" }),
+          switchRow('Player HP', this.hpBox, { title: "The real health of the player the demo's player state belongs to - the recording player, or the teammate he follows (named then) - as the demo has it, bottom centre in 2D and 3D. 3D: while the camera shows that player (POV or Follow on him). Hidden with the HUD button (H), for a spectator, in the intermission and a kill cam" }),
+          selectRow('Player HP style', this.hpStyleSel, 'Player HP: a bar and the number, the bar alone or the number alone (0 - 100; the bar from red over yellow to green)'),
           switchRow('Grenades and dropped weapons', this.itemsBox, { title: "The grenades in flight (their own model, spinning as the demo has it) and the weapons on the ground, where the demo's entities have them" }),
           switchRow('Shell casings', this.casingsBox, { title: "The cases each shot ejects, the game's shell eject effect at the gun's ejection port" }),
           switchRow('Bullet tracers', this.tracersBox, { title: "The game's bullet tracers: a short glowing streak flying from the muzzle, gone at the impact - for 20 % of the hits the server reports (cg_tracerChance) and half the shots of the player seen in first person (cg_firstPersonTracerChance)" })),
@@ -794,11 +826,15 @@ export class View3D {
     const now = graphics(), reload = GRAPHICS.some(g => !g.live && before[g.key] !== now[g.key]);
     this.setMode(this.R.startCam());                    // (the camera of defaults.js, not remembered as a choice)
     this.setXray(DISPLAY.xray);
+    this.setXrayLook(DISPLAY.xrayLook);
+    this.setXrayFade(DISPLAY.xrayFade);
     this.setKillfeed(DISPLAY.killfeed);
     this.setItems(DISPLAY.items);
     this.setCasings(DISPLAY.casings);
     for (const k of ACTOR_SWITCHES) this.setActorSwitch(k, DISPLAY[k]);
     this.setHud(DISPLAY.hud);
+    this.setPlayerHp(DISPLAY.playerHp);
+    this.setPlayerHpStyle(DISPLAY.playerHpStyle);
     this.setTracers(DISPLAY.tracers);
     this.soundWanted = DISPLAY.sound;
     this.setSound(DISPLAY.sound);
@@ -820,6 +856,21 @@ export class View3D {
     if (this.xraySel) this.xraySel.value = mode;
     if (user) store(K.xray, mode);
     this.R.invalidate();
+    this.needsRender = true;
+  }
+  /** the X-Ray's look: 'glow' | 'silhouette' (xray.js XRAY_LOOKS); user: chosen in the popover - remembered */
+  setXrayLook(look, user = false) {
+    look = XRAY_LOOKS.some(m => m[0] === look) ? look : DISPLAY.xrayLook;
+    this.xray.look = look;
+    if (this.xrayLookSel) this.xrayLookSel.value = look;
+    if (user) store(K.xrayLook, look);
+    this.needsRender = true;
+  }
+  /** the X-Ray's centre fade on / off (user: chosen in the popover - remembered) */
+  setXrayFade(on, user = false) {
+    this.xray.fade = !!on;
+    if (this.xrayFadeBox) this.xrayFadeBox.checked = !!on;
+    if (user) store(K.xrayFade, on ? 'on' : 'off');
     this.needsRender = true;
   }
   /** the kill feed over the view on / off (user: from the toolbar - remembered) */
@@ -860,6 +911,16 @@ export class View3D {
     this.R.invalidate();                 // (the teammates' name labels: the HUD's or the view's - actors.js)
     if (user) store(K.hud, on ? 'on' : 'off');
     this.needsRender = true;
+  }
+  /** Player HP on / off (hpOverlay.js; user: from the popover - remembered) */
+  setPlayerHp(on, user = false) {
+    this.R.hp.setOn(on, user);
+    if (this.hpBox) this.hpBox.checked = !!on;
+  }
+  /** Player HP's style: 'both' / 'bar' / 'number' (user: from the popover - remembered) */
+  setPlayerHpStyle(style, user = false) {
+    this.R.hp.setStyle(style, user);
+    if (this.hpStyleSel) this.hpStyleSel.value = this.R.hp.style;
   }
   /** the bullet tracers on / off */
   setTracers(on, user = false) {

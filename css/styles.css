@@ -971,6 +971,39 @@ table.hits-groups tr.total td { padding-top: 10px; border-top: 1px solid var(--l
 .dmg-tk-more { padding-left: 4px; color: #9a9aa2; font-size: 11px; }
 #viewport:has(> .scores-canvas:not([hidden])) .dmg-tk { visibility: hidden; }
 .viewer.fs:not(.fs-idle):has(> .drawer:not([hidden])) .dmg-tk { right: calc(min(var(--drawer-w), 100% - 2 * var(--gutter)) + 2 * var(--gutter)); }
+/* Player HP (hpOverlay.js, Display): the real health of the player whose player state the demo holds - bottom centre, in 2D,
+   3D and fullscreen; hidden while the scoreboard shows. 2D: above the map's hint (and in fullscreen the player bar: --ov-b).
+   3D: in the game HUD's free band, placed as the HUD places its items (centre-aligned: a share of the view's height - scrPlace.js):
+   its bottom 18 virtual units under the centre (3.75 %), clear of FPS Promod's health bar under it (466 - 472 of 480: up to
+   2.9 % from the bottom) and of the centre obituary over it ("You killed ...": y 180 from the centre, down to 11.25 %) at any
+   view at least 350 px high; the game's timer and kill feed (left) and its ammo (right) are far from the middle. The camera
+   hint goes above it while it shows. Discreet (look "B Slim", chosen 2026-12-18): a faint panel, a 4 px bar, a 12 px number,
+   the colour softened (--hp-soft) - in full (--hp-c: red - yellow - green by the HP) only at 25 HP or less (.low) */
+.plhp { position: absolute; left: 50%; bottom: calc(var(--ov-b) + 40px); transform: translateX(-50%); z-index: var(--z-view-ui);
+  display: flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: 4px; background: rgba(10, 10, 12, .34);
+  pointer-events: none; --hp-c: hsl(120 80% 52%); --hp-soft: hsl(120 42% 56%); }
+.plhp[hidden] { display: none; }
+.plhp-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 10px/1.2 var(--sans);
+  color: rgba(201, 201, 207, .8); text-shadow: 0 1px 1px #000; }
+.plhp-name[hidden] { display: none; }
+.plhp-row { display: flex; align-items: center; gap: 6px; }
+.plhp-bar { position: relative; width: 96px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .13); }
+.plhp-bar i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); }
+.plhp-fill { background: var(--hp-soft); }
+.plhp-lost { background: #ff9a8c; opacity: 0; }
+.plhp-num { min-width: 2.6ch; text-align: right; font: 600 12px/1 var(--sans); font-variant-numeric: tabular-nums; color: rgba(236, 236, 240, .86);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .7); }
+.plhp.low .plhp-fill { background: var(--hp-c); }
+.plhp.low .plhp-num { color: var(--hp-c); }
+.plhp[data-style="bar"] .plhp-num, .plhp[data-style="number"] .plhp-bar { display: none; }
+.plhp[data-style="number"] .plhp-num { min-width: 0; font-size: 14px; }
+.plhp.dead .plhp-num { color: var(--hit-red); }
+#viewport:has(> .scores-canvas:not([hidden])) .plhp { visibility: hidden; }
+/* (the sound hint, until the first click: above it) */
+#viewport:has(> .plhp:not([hidden])) .sound-hint { bottom: calc(var(--ov-b) + 80px); }
+.plhp[data-view="3d"] { bottom: 3.75%; }
+#viewport:has(> .plhp[data-view="3d"]:not([hidden])) .cam-hint { bottom: calc(3.75% + 28px); }
+#viewport:has(> .plhp[data-view="3d"]:not([hidden])) .sound-hint { bottom: calc(3.75% + 66px); }
 .chat-tag { color: var(--muted); font-weight: 600; }
 .chat-name { font-weight: 700; }
 .chat-note { color: var(--muted); font-style: italic; }

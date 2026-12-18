@@ -10,11 +10,15 @@ export const DEFAULTS = {
     players: 'models',       // 'models' / 'simple'
     props: 'high',           // 'high' / 'low' / 'boxes' / 'off'
     xray: 'off',             // 'off' / 'players' / 'names'
+    xrayLook: 'glow',        // 'glow' / 'silhouette' (xray.js XRAY_LOOKS)
+    xrayFade: false,         // the X-Ray fades near the middle of the view
     viewLines: false,
     rings: false,
     enemyNames: false,
     killfeed: true,
     hud: true,
+    playerHp: false,         // Player HP: the real health of the player whose player state the demo holds (hpOverlay.js)
+    playerHpStyle: 'both',   // 'both' / 'bar' / 'number' (hpOverlay.js HP_STYLES)
     items: true,
     casings: true,
     tracers: false,
@@ -43,9 +47,9 @@ export const DEFAULTS = {
 
 // localStorage: the switches 'on' / 'off', the others their value; the graphics one JSON object of the choices
 export const DISPLAY_KEYS = {
-  players: 'cod4demo.players', props: 'cod4demo.props', xray: 'cod4demo.xray',
+  players: 'cod4demo.players', props: 'cod4demo.props', xray: 'cod4demo.xray', xrayLook: 'cod4demo.xrayLook', xrayFade: 'cod4demo.xrayFade',
   viewLines: 'cod4demo.viewLines', rings: 'cod4demo.rings', enemyNames: 'cod4demo.enemyNames',
-  killfeed: 'cod4demo.killfeed', hud: 'cod4demo.hud', items: 'cod4demo.items', casings: 'cod4demo.casings',
+  killfeed: 'cod4demo.killfeed', hud: 'cod4demo.hud', playerHp: 'cod4demo.playerHp', playerHpStyle: 'cod4demo.playerHpStyle', items: 'cod4demo.items', casings: 'cod4demo.casings',
   tracers: 'cod4demo.tracers', sound: 'cod4demo.sound', volume: 'cod4demo.sound.volume'
 };
 export const VIEWER_KEYS = { fps: 'cod4demo.fps' };      // 'on' / 'off'

@@ -9,7 +9,9 @@
  *     Promod's x1.4 (its measured scale, combat.js scale, is not 1: the FPS Promod servers) gets them as the game applies
  *     them - G_DamageClient: (int)(the weapon file's loc* multiplier x damage), then Promod's Callback_PlayerDamage
  *     (maps/mp/gametypes/_globallogic.gsc): int(iDamage * 1.4) for a bullet, with the game's 32-bit floats (an AK-47 head
- *     hit: 40 -> 56 -> 78; an M40A3 on the upper torso: 70 -> 315 -> 441). A server that records the damage done (scale 1:
+ *     hit: 40 -> 56 -> 78; an M40A3 on the upper torso: 70 -> 315 -> 441) - and Promod's "scope hitbox arms fix" after it
+ *     (Callback_PlayerDamage): an M40A3 / R700 hit on the right upper arm does 100, on a lower arm too while the two face
+ *     each other (promodArmFix). A server that records the damage done (scale 1:
  *     promod_x) as it is. The weapon files: maps3d/_characters/viewmodels.json (Promod's over the stock ones)
  *   - the server's hit events the CODTV record does not hold (DemoData.hits.hits that are not exact): where the bullet went
  *     (the hit location estimated from the impact, hits.js), a headshot, the lethal one - no amount
@@ -19,7 +21,9 @@
  *     the demo has no amount for them. Such a kill is one hit, "approx": its effective damage is the victim's health right
  *     before it (exact where the demo has it, else simulated as below), its full damage unknown; Promod's x1.4 is a
  *     bullet's only. Shown with a "≈" (the damage list, the Scoreboard tab's DMG / ADR)
- * The effective damage of a hit: min(its full damage, the victim's health right before it) - overkill does not count.
+ * The effective damage of a hit: min(its full damage, the victim's health right before it) - overkill does not count; the lethal
+ * hit on a victim whose health before it is exact (a) took all of it (checked against the player state: a kill from 100 whose
+ * recorded damage is lower - an arm hit - still took 100).
  * The victim's health before a hit:
  *   a) exact where the demo has it: the health of the player the demo shows (player state stats[0], DemoData.psHud) in the
  *      snapshot before the hit - the simulation below is set to it
@@ -56,6 +60,33 @@ const GROUP = { HEAD: 'head', NECK: 'neck', CHEST: 'chest', STOMACH: 'stomach', 
 // the weapons that do no bullet damage (their kills have no CODTV hit): grenades, C4, claymores, RPGs, grenade launchers
 // (gl_* and the *_gl_mp attachments), cars and barrels, the airstrike and the helicopter
 const NON_BULLET = /^(frag_grenade|c4|claymore|rpg|at4|gl_|concussion_grenade|flash_grenade|smoke_grenade|destructible_car|explodable_barrel|artillery|airstrike|cobra_|hind_|helicopter)|_gl_mp$/;
+
+// Promod's scope hitbox arms fix (_globallogic.gsc Callback_PlayerDamage, promod 2.93: after the x1.4): the snipers, the arms
+const PROMOD_SNIPERS = new Set(['m40a3_mp', 'remington700_mp']), ARM_FIX_DAMAGE = 100, ARM_FIX_DIST = 100, ARM_FIX_ANGLE = 20;
+/** Promod's scope hitbox arms fix for a recorded hit (not one through a wall or a player: iDFlags 8, the game's
+ *  DAMAGE_PENETRATION - the record's shot start away from the shooter, collect.js "through"): an M40A3 / R700 on the right
+ *  upper arm does 100; on a lower arm while the two players face each other - more than 100 units apart and the victim's
+ *  view turned round within 20 degrees of the shooter's (angleDiff: yaws only) -> true where it applies */
+export function promodArmFix(d, h, weapon) {
+  if (!PROMOD_SNIPERS.has(weapon) || h.through) return false;
+  if (h.hitloc === 'right_arm_upper') return true;
+  if (h.hitloc !== 'left_arm_lower' && h.hitloc !== 'right_arm_lower') return false;
+  const at = cl => {
+    const P = d.positions && d.positions[cl];
+    if (!P || !P.t.length) return null;
+    const i = upperBound(P.t, h.t) - 1;
+    return i >= 0 && h.t - P.t[i] <= 300 ? i : null;
+  };
+  const v = at(h.victim), s = at(h.shooter);
+  if (v == null || s == null) return false;
+  const V = d.positions[h.victim], S = d.positions[h.shooter];
+  if (Math.hypot(V.x[v] - S.x[s], V.y[v] - S.y[s], V.z[v] - S.z[s]) <= ARM_FIX_DIST) return false;
+  let mine = V.yaw[v] + 180;
+  if (mine > 180) mine -= 360;
+  let diff = mine - S.yaw[s];
+  if (diff > 180) diff -= 360; else if (diff < -180) diff += 360;
+  return diff > -ARM_FIX_ANGLE && diff < ARM_FIX_ANGLE;
+}
 
 /** a kill by a player whose damage the CODTV record cannot hold: explosives, the knife, a direct impact - not a fall, the
  *  world, a suicide or the bomb -> 'explosive' / 'knife' / 'impact', else null */
@@ -97,9 +128,10 @@ export function buildDamage(d, table) {
   for (const h of d.codtvDamage || []) {
     if (!(Number.isFinite(h.damage) && h.damage > 0)) continue;
     const loc = h.hitloc || 'none';
-    // (a base-recording server without the weapon files: no number - never a wrong one)
-    const dmg = !base ? h.damage : T ? fullDamage(h.damage, paramsOf(h.weapon), loc) : null;
-    hits.push({ t: h.t, shooter: h.shooter, victim: h.victim, raw: h.damage, dmg, eff: null, hpBefore: null, hpExact: false, loc, exact: true,
+    // (a base-recording server without the weapon files: no number - never a wrong one; Promod's arm fix after its x1.4)
+    const armFix = base && promod && T && promodArmFix(d, h, h.weapon);
+    const dmg = !base ? h.damage : T ? (armFix ? ARM_FIX_DAMAGE : fullDamage(h.damage, paramsOf(h.weapon), loc)) : null;
+    hits.push({ t: h.t, shooter: h.shooter, victim: h.victim, raw: h.damage, dmg, armFix: !!armFix, eff: null, hpBefore: null, hpExact: false, loc, exact: true,
       head: loc === 'head' || loc === 'helmet', lethal: false, team: !!h.team, counted: false, round: -1,
       x: Number.isFinite(h.x) ? h.x : null, y: Number.isFinite(h.y) ? h.y : null, z: Number.isFinite(h.z) ? h.z : null });
   }
@@ -183,8 +215,10 @@ function simulateHealth(d, hits) {
     h.hpBefore = s.hp;
     // (an approx kill: the health left was its damage - the kill that follows ends the life)
     if (h.approx) { h.eff = s.hp; s.hp = 0; s.lastHit = h.t; continue; }
-    h.eff = Math.min(h.dmg, s.hp);
-    s.hp = Math.max(0, s.hp - h.dmg);
+    // (the lethal hit on a victim whose health before it is exact: it took all of it - the player state shows the death from
+    // there, also where the recorded damage is lower: two one-shot arm kills from 100 in the x64 demos counted 61 and 98)
+    h.eff = h.lethal && h.hpExact ? s.hp : Math.min(h.dmg, s.hp);
+    s.hp = h.lethal && h.hpExact ? 0 : Math.max(0, s.hp - h.dmg);
     s.hurt = tick(h.t);
     s.lastHit = h.t;
     if (s.hp <= VERY_HURT * s.max) s.very = true;

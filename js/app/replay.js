@@ -5,6 +5,7 @@
 import { upperBound } from './match.js';
 import { ChatOverlay, CHAT_MODES } from './chatOverlay.js';
 import { DamageTicker } from './damageTicker.js';
+import { HpOverlay } from './hpOverlay.js';
 import { damageModel } from './damage.js';
 import { DEFAULTS, CAMERA_KEY, CAMERA_MODES } from './defaults.js';
 
@@ -67,6 +68,8 @@ export class Replay {
     this.buildTeamPanel();
     this.chat = new ChatOverlay(this, dom.viewport);
     this.ticker = new DamageTicker(this, dom.viewport);
+    // Player HP (Display; hpOverlay.js): its switch and style remembered (defaults.js), the same in 2D and 3D
+    this.hp = new HpOverlay(this, dom.viewport);
     this.setChat(CHAT_MODES.includes(this.session.chat) ? this.session.chat : 'original', false);
     this.setDamage(this.session.damage === true, false);
     this.setScope(-1);
@@ -924,6 +927,7 @@ export class Replay {
     if (this.view) this.view.draw(t);
     this.chat.update(t);
     this.ticker.update(t);
+    this.hp.update(t);
     C4.mapStats.refresh();
     // feed: the latest entry highlighted and kept in view, the ones after the playback time dimmed - a clicked entry
     // (feedTarget) is the highlighted one from the JUMP_BEFORE_MS before it until the playback passes it
@@ -979,6 +983,7 @@ export class Replay {
     this.speedMenu(false);
     if (this.chat) this.chat.destroy();
     if (this.ticker) this.ticker.destroy();
+    if (this.hp) this.hp.destroy();
     COMPACT.removeEventListener('change', this.onCompact);
     this.pb.stop();
     this.pb.onFrame = () => {};
